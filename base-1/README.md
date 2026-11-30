@@ -31,6 +31,7 @@ no terminal, no file manager, no office suite.
 - **Wine 11** (was Wine 10). Wine's big yearly release finishes the new WoW64 design, so 32-bit Windows programs run without 32-bit Linux libraries. It also brings better fullscreen handling for games and more than 600 bug fixes.
 - **Alpine Linux 3.24** (was 3.22), with all security updates since then.
 - **VanaKernel 6.12.120** (was 6.12.113), the newest Linux 6.12 LTS security release. The ISO build now always uses the newest 6.12 release, so future kernel security fixes are picked up automatically.
+- **Wi-Fi fixed:** VanaKernel was missing the kernel crypto interfaces that the Wi-Fi service (iwd) needs, so iwd stopped right at start and Wi-Fi could not work. They are now built in, including WPA-Enterprise (certificate) support.
 
 ## Build
 
