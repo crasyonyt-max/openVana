@@ -22,7 +22,7 @@ jobs:
         shell: bash
         working-directory: "base-1"
     env:
-      RUN: docker run --rm -v ${{ github.workspace }}/base-1:/src openvana-build
+      RUN: docker run --rm -e KVER -v ${{ github.workspace }}/base-1:/src openvana-build
     steps:
       - name: Free disk space
         working-directory: /
@@ -33,16 +33,34 @@ jobs:
       - name: Build environment
         run: docker build -t openvana-build -f Containerfile . 2>&1 | tee -a build.log
 
+      # The newest Linux 6.12 LTS is part of the cache key: every new security
+      # release of the kernel automatically triggers a fresh VanaKernel build.
+      - name: Find newest Linux 6.12 (security updates)
+        run: |
+          KVER=$(curl -fsSL https://www.kernel.org/releases.json \
+            | grep -o '"version": *"6\.12\.[0-9]*"' | grep -o '6\.12\.[0-9]*' | sort -V | tail -1)
+          [ -n "$KVER" ] || { echo "could not determine the newest 6.12 kernel"; exit 1; }
+          echo "KVER=$KVER" >> "$GITHUB_ENV"
+          echo "Linux $KVER" | tee -a build.log
+
       - name: Restore VanaKernel
         id: kcache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: base-1/out/kernel
-          key: vanakernel-${{ hashFiles('base-1/kernel/**') }}
+          key: vanakernel-${{ env.KVER }}-${{ hashFiles('base-1/kernel/**', 'base-1/Containerfile') }}
 
       - name: Build VanaKernel
         if: steps.kcache.outputs.cache-hit != 'true'
         run: $RUN ./kernel/build-kernel.sh 2>&1 | tee -a build.log
+
+      # saved right away, so a failure in a later step doesn't lose the kernel build
+      - name: Save VanaKernel
+        if: steps.kcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: base-1/out/kernel
+          key: vanakernel-${{ env.KVER }}-${{ hashFiles('base-1/kernel/**', 'base-1/Containerfile') }}
 
       - name: Build root filesystem
         run: $RUN ./rootfs/build-rootfs.sh 2>&1 | tee -a build.log
@@ -58,10 +76,11 @@ jobs:
           ISO=out/openvana-base-1-x86_64.iso
           ls -lh "$ISO" | tee -a build.log
           (cd out && sha256sum openvana-base-1-x86_64.iso > openvana-base-1-x86_64.iso.sha256)
+          WINE=$(sed -n '/^P:wine$/,/^V:/s/^V://p' out/rootfs/lib/apk/db/installed 2>/dev/null | head -1)
           gh release delete base-1 --yes --cleanup-tag 2>&1 | tee -a build.log || true
           gh release create base-1 "$ISO" "$ISO.sha256" \
             --title "openVana Base 1" \
-            --notes "Bootable openVana Base 1 ISO (x86_64, BIOS + UEFI). Write it to a USB stick (e.g. with balenaEtcher or Rufus) and boot. Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
+            --notes "Bootable openVana Base 1 ISO (x86_64, BIOS + UEFI). Write it to a USB stick (e.g. with balenaEtcher or Rufus) and boot. Update: Alpine 3.24 base with all security updates, Wine ${WINE:-11}, VanaKernel $(cat out/kernel/release). Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
 
       - name: Report failure
         if: failure()

@@ -19,11 +19,18 @@ Licensed under the GNU GPL v3 (see `LICENSE`). The kernel remains GPL v2.
 | **vana-shell** | openVana's desktop (`shell/vana-shell.c`, ~400 lines of C, ~30 KB binary): black background, taskbar, clock, start menu with search, *Install APK…*, *Run EXE…*, restart and shut down. |
 | **Chromium** | The browser. Runs natively on Wayland. |
 | **APK support** | Waydroid (Android in a container). Configured as a **tablet** (`ro.build.characteristics=tablet`, 160 dpi, so the smallest width is at least 600dp), so apps use their tablet layouts. Each app opens in its own window. |
-| **EXE support** | Wine. Open an `.exe` from the start menu, from Chromium's downloads, or run it directly (binfmt). |
-| **Base** | Alpine Linux (musl, OpenRC, busybox), labwc window manager, PipeWire audio, iwd Wi-Fi. |
+| **EXE support** | Wine 11. Open an `.exe` from the start menu, from Chromium's downloads, or run it directly (binfmt). |
+| **Base** | Alpine Linux 3.24 (musl, OpenRC, busybox), labwc window manager, PipeWire audio, iwd Wi-Fi. |
 
 The full package list is `rootfs/packages.txt`. Nothing else is installed:
 no terminal, no file manager, no office suite.
+
+## Updates
+
+**November 2026:**
+- **Wine 11** (was Wine 10). Wine's big yearly release finishes the new WoW64 design, so 32-bit Windows programs run without 32-bit Linux libraries. It also brings better fullscreen handling for games and more than 600 bug fixes.
+- **Alpine Linux 3.24** (was 3.22), with all security updates since then.
+- **VanaKernel 6.12.120** (was 6.12.113), the newest Linux 6.12 LTS security release. The ISO build now always uses the newest 6.12 release, so future kernel security fixes are picked up automatically.
 
 ## Build
 
@@ -35,7 +42,7 @@ make                                  # -> out/openvana-base-1-x86_64.iso
 make run                              # try it in QEMU
 ```
 
-Optional build settings: `KVER=6.12.x` (kernel version), `ALPINE=v3.22`,
+Optional build settings: `KVER=6.12.x` (kernel version), `ALPINE=v3.24`,
 `KEYMAP=de` (keyboard layout), `USERNAME=vana`.
 
 To skip the Android download (about 800 MB) on first boot, put Waydroid's

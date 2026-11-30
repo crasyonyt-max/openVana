@@ -1,5 +1,5 @@
 # Build environment for openVana (Alpine, so packages match the target).
-FROM alpine:3.22
+FROM alpine:3.24
 RUN apk add --no-cache \
     build-base bc bison flex perl elfutils-dev openssl-dev linux-headers \
     ncurses-dev diffutils findutils xz zstd cpio curl patch kmod \
