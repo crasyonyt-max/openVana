@@ -28,6 +28,7 @@ DROP_COMMANDS = {                         # interactive / session commands insid
     "ch-tools-cleanup": [r"^exit$", r"umount|mountpoint", r"^cd \$LFS", r"tar -c|tar -x"],
 }
 SKIP_REMAP = {"test", "locale-full"}
+REPLACE = {"<xxx>": "UTC", "<paper_size>": "A4"}   # the book's <replaceable> choices for openVana 27
 
 def walk(e, excluded=False):
     """yield elements in document order, skipping SysV-only parts"""
@@ -38,7 +39,12 @@ def walk(e, excluded=False):
         yield from walk(c)
 
 def text(e):
-    return "".join(e.itertext())
+    out = e.text or ""
+    for c in e:
+        inner = text(c)
+        out += REPLACE.get(inner, inner) if c.tag == "replaceable" else inner
+        out += c.tail or ""
+    return out
 
 sections = [el for el in walk(root) if el.tag == "sect1" and el.get("id", "").startswith("ch-")]
 
