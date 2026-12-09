@@ -28,6 +28,7 @@ DROP_COMMANDS = {                         # interactive / session commands insid
     "ch-tools-cleanup": [r"^exit$", r"umount|mountpoint", r"^cd \$LFS", r"tar -c|tar -x"],
 }
 SKIP_REMAP = {"test", "locale-full"}
+NO_ERREXIT = {"ch-system-stripping"}   # the book: strip errors on non-ELF files "can be safely ignored"
 REPLACE = {"<xxx>": "UTC", "<paper_size>": "A4"}   # the book's <replaceable> choices for openVana 27
 
 def walk(e, excluded=False):
@@ -87,7 +88,8 @@ for sect in sections:
     n += 1
     name = f"{n:03d}-{sid}.sh"
     with open(os.path.join(outdir, name), "w") as f:
-        f.write(f"#!/bin/bash\n# {title}  (generated from the LFS book by genscripts.py, phase: {phase})\nset -e\n")
+        f.write(f"#!/bin/bash\n# {title}  (generated from the LFS book by genscripts.py, phase: {phase})\n")
+        f.write("set +e   # errors here are expected and harmless (see the book)\n" if sid in NO_ERREXIT else "set -e\n")
         if tarball:
             f.write(f'cd "$SRC"\npkg={tarball}\ndir=$(tar -tf "$pkg" | head -1 | cut -d/ -f1)\n'
                     f'rm -rf "$dir"; tar -xf "$pkg"; cd "$dir"\n\n')

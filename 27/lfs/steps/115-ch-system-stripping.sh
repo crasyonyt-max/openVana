@@ -1,6 +1,6 @@
 #!/bin/bash
 # Stripping  (generated from the LFS book by genscripts.py, phase: chroot)
-set -e
+set +e   # errors here are expected and harmless (see the book)
 cd "$SRC"
 
 save_usrlib="$(cd /usr/lib; ls ld-linux*[^g])
