@@ -39,6 +39,4 @@ endif
 " End /etc/vimrc
 EOF
 
-vim -c ':options'
-
 cd "$SRC"; rm -rf "$dir"

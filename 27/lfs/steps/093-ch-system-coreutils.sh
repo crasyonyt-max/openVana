@@ -15,8 +15,6 @@ FORCE_UNSAFE_CONFIGURE=1 ./configure \
 
 make
 
-groupdel dummy
-
 make install
 
 mv -v /usr/bin/chroot /usr/sbin

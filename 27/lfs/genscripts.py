@@ -1,45 +1,51 @@
 #!/usr/bin/env python3
-"""Generate the openVana 27 base build steps from the LFS book (systemd edition).
+"""Generate the openVana 27 base build steps from the LFS book (XML source, systemd).
 
-    genscripts.py LFS-BOOK-<v>-NOCHUNKS.html wget-list OUTDIR
+    genscripts.py BOOK.xml OUTDIR
 
-Writes OUTDIR/NNN-<section>.sh (one per book section, in book order) and
-OUTDIR/phases.txt ("<phase> <script>" per line). Phases:
-    hostroot  run as root on the build host (minimal $LFS layout)
-    host      run as the unprivileged user "lfs" (chapters 5-6: cross toolchain)
-    chroot    run inside the chroot (chapters 7-8 and generic chapter-9 files)
-Test suites are left out, and so are the parts openVana 27 does itself
-(partitioning, kernel, boot loader, network, hostname, locale, os-release).
+BOOK.xml is the resolved book: in an LFS git checkout run
+    ./git-version.sh systemd
+    xmllint --xinclude --noent --nonet --dropdtd --output BOOK.xml index.xml
+Writes OUTDIR/NNN-<section>.sh (book order) and OUTDIR/phases.txt ("<phase> <script>").
+Phases: hostroot (root on the build host), host (user "lfs", chapters 5-6), chroot (7-8).
+
+Like the official jhalfs tool, it follows the book's own markup: commands marked as tests
+(remap="test"), "don't run" (role="nodump"), SysV-only (revision="sysv") and the optional
+all-locales command (remap="locale-full") are left out; the standard locale set is kept. Also left out are the parts
+openVana 27 does itself (partitioning, kernel, boot loader, network, hostname, os-release).
 """
-import html, os, re, sys
+import os, re, sys
+import xml.etree.ElementTree as ET
 
-book_file, wget_list, outdir = sys.argv[1:4]
-book = open(book_file, encoding="utf-8").read()
-tarballs = [l.strip().rsplit("/", 1)[-1] for l in open(wget_list) if l.strip()]
+book_xml, outdir = sys.argv[1:3]
+root = ET.parse(book_xml).getroot()
 
-# ---- what openVana 27 does with each part of the book -------------------------------
 SKIP = re.compile(r"^ch-(partitioning|materials|preps)-|^ch-tools-(generalinstructions|changingowner|kernfs|"
                   r"bindmount|kernfsmount|chroot)$|^ch-system-(pkgmgt|aboutdebug)$|^ch-config-(network|hostname|"
-                  r"hosts|symlinks|clock|console|locale|systemd-custom)$|^ch-bootable-|^ch-finish-")
-ONLY_BLOCKS = {                      # sections where only some command blocks apply
-    "ch-tools-createfiles": [0, 1, 2, 3, 4, 6],    # not "exec bash --login"
-    "ch-tools-cleanup": [0, 1, 2],                 # the rest is leaving the chroot / backups
+                  r"hosts|symlinks|clock|console|locale|systemd-custom|udev|usage)$|^ch-bootable-|^ch-finish-")
+DROP_COMMANDS = {                         # interactive / session commands inside otherwise useful sections
+    "ch-tools-createfiles": [r"^exec /usr/bin/bash --login"],
+    "ch-tools-cleanup": [r"^exit$", r"umount|mountpoint", r"^cd \$LFS", r"tar -c|tar -x"],
 }
-TEST = re.compile(r"^\s*(\S+\s+)*?(make|ninja)\b[^\n]*\b(check|test|tests|test_harness|check-root|check_local)\b"
-                  r"|\bsu (-s \S+ )?tester\b|chown -R tester|test_summary|groupadd -g 102 dummy"
-                  r"|bash tests/run\.sh|make test TESTOPTS|TEST_JOBS=", re.M)
-TARBALL_PREFIX = {"linux-headers": "linux-", "libstdcpp": "gcc-", "tcl": "tcl", "expect": "expect",
-                  "libelf": "elfutils-", "dbus": "dbus-", "sqlite": "sqlite-autoconf-",
-                  "flit-core": "flit_core-", "Python": "Python-"}
+SKIP_REMAP = {"test", "locale-full"}
 
-def text(fragment):
-    return html.unescape(re.sub(r"<[^>]+>", "", fragment))
+def walk(e, excluded=False):
+    """yield elements in document order, skipping SysV-only parts"""
+    if excluded or e.get("revision") == "sysv":
+        return
+    yield e
+    for c in e:
+        yield from walk(c)
 
-heads = [(m.start(), m.group(1)) for m in re.finditer(r'<a id="(ch-[A-Za-z0-9-]+)"\s+name=', book)]
+def text(e):
+    return "".join(e.itertext())
+
+sections = [el for el in walk(root) if el.tag == "sect1" and el.get("id", "").startswith("ch-")]
+
 os.makedirs(outdir, exist_ok=True)
 phases, n, phase = [], 0, "host"
-for i, (pos, sid) in enumerate(heads):
-    body = book[pos:heads[i + 1][0] if i + 1 < len(heads) else len(book)]
+for sect in sections:
+    sid = sect.get("id")
     if sid == "ch-tools-creatingminlayout":
         phase = "hostroot"
     elif sid == "ch-tools-binutils-pass1":
@@ -48,45 +54,40 @@ for i, (pos, sid) in enumerate(heads):
         phase = "chroot"
     if SKIP.search(sid):
         continue
-    blocks = [text(c) for c in re.findall(
-        r'<pre class="(?:userinput|root)"><kbd class=\s*"command">(.*?)</kbd></pre>', body, re.S)]
-    if sid in ONLY_BLOCKS:
-        blocks = [b for k, b in enumerate(blocks) if k in ONLY_BLOCKS[sid]]
-    def drop_tests(b):
-        first = next((l for l in b.splitlines() if l.strip()), "")
-        if TEST.search(first):
-            return ""                       # a test block (incl. "su tester" here-documents)
-        kept, skip = [], False
-        for line in b.splitlines():         # a test line inside a build block
-            if skip or TEST.search(line):
-                skip = line.rstrip().endswith("\\")
+    blocks = []
+    for el in walk(sect):
+        if el.tag != "screen":
+            continue
+        for ui in el.iter("userinput"):
+            if ui.get("remap") in SKIP_REMAP:
                 continue
-            kept.append(line)
-        return "\n".join(kept).strip()
-    blocks = [d for d in (drop_tests(b) for b in blocks) if d]
+            # "nodump" blocks are not run; the standard locale set (remap="locale-test") is the
+            # exception: jhalfs installs it too, and openVana needs C.UTF-8 / en_US.UTF-8 etc.
+            if el.get("role") == "nodump" and ui.get("remap") != "locale-test":
+                continue
+            cmd = text(ui).strip()
+            if any(re.search(p, cmd, re.M) for p in DROP_COMMANDS.get(sid, [])):
+                continue
+            if cmd:
+                blocks.append(cmd)
     if not blocks:
         continue
-    title = re.sub(r"\s+", " ", text(body[: body.find("</h")]).split('">')[-1]).strip()
-    title = re.sub(r"^[\d.]+\s*", "", title.replace("\xa0", " "))
-    tarball = None
-    key = sid.split("-", 2)[-1]
-    if key in TARBALL_PREFIX:
-        tarball = next((t for t in tarballs if t.startswith(TARBALL_PREFIX[key]) and ".tar" in t and "doc" not in t), None)
-    m = re.match(r"(.+?)-(\d[\w.+-]*?)(?: - Pass \d)?$", title)
-    if not tarball and m:
-        want = f"{m.group(1)}-{m.group(2)}".lower().replace(" ", "-")
-        tarball = next((t for t in tarballs if t.lower().startswith(want) and ".tar" in t), None)
+    title = re.sub(r"\s+", " ", text(sect.find("title"))).strip()
+    url = (sect.findtext("sect1info/address") or "").strip()
+    tarball = url.rsplit("/", 1)[-1] if ".tar" in url else None
+    if sid == "ch-tools-libstdcpp":            # built from the GCC sources
+        tarball = next(s.findtext("sect1info/address").strip().rsplit("/", 1)[-1]
+                       for s in sections if s.get("id") == "ch-tools-gcc-pass1")
     n += 1
     name = f"{n:03d}-{sid}.sh"
     with open(os.path.join(outdir, name), "w") as f:
-        f.write(f"#!/bin/bash\n# {title}  (generated from the LFS book by genscripts.py, phase: {phase})\n")
-        f.write("set -e\n")
+        f.write(f"#!/bin/bash\n# {title}  (generated from the LFS book by genscripts.py, phase: {phase})\nset -e\n")
         if tarball:
             f.write(f'cd "$SRC"\npkg={tarball}\ndir=$(tar -tf "$pkg" | head -1 | cut -d/ -f1)\n'
                     f'rm -rf "$dir"; tar -xf "$pkg"; cd "$dir"\n\n')
         else:
             f.write('cd "$SRC"\n\n')
-        f.write("\n\n".join(blocks).rstrip() + "\n")
+        f.write("\n\n".join(blocks) + "\n")
         if tarball:
             f.write('\ncd "$SRC"; rm -rf "$dir"\n')
     phases.append(f"{phase} {name}")

@@ -31,8 +31,19 @@ A complete everyday desktop operating system, built entirely from source:
 
 ## How the base is built
 
-The build scripts are **generated from the LFS book** (`lfs/genscripts.py`): one script per
-book section, in book order. They're committed in `lfs/steps/`, so every command is visible.
+The build scripts are **generated from the LFS book's XML source** (`lfs/genscripts.py`): one
+script per book section, in book order. They're committed in `lfs/steps/`, so every command is visible.
+Like the official jhalfs tool, the generator follows the book's own markup. Commands marked as
+tests, as "don't run" (upgrade notes, interactive commands) or as SysV-only are left out.
+
+To regenerate the steps for a new LFS version:
+
+```sh
+git clone --branch 13.1 https://git.linuxfromscratch.org/lfs.git && cd lfs
+./git-version.sh systemd
+xmllint --xinclude --noent --nonet --dropdtd --output book.xml index.xml   # needs docbook-xml
+../27/lfs/genscripts.py book.xml ../27/lfs/steps
+```
 
 - **Left out:** test suites, and the parts openVana 27 does itself (kernel, boot loader, network, branding).
 - **`lfs/run.sh`:** downloads and verifies the sources, then runs the steps exactly as the book describes: as the user `lfs` for the cross toolchain, then inside the chroot. Finished steps are recorded, so a build can resume.

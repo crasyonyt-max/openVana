@@ -38,6 +38,4 @@ sed -i '/MAIL/s/yes/no/' /etc/default/useradd
 
 touch /etc/sub{u,g}id
 
-passwd root
-
 cd "$SRC"; rm -rf "$dir"

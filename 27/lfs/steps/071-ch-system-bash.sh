@@ -15,6 +15,4 @@ make
 
 make install
 
-exec /usr/bin/bash --login
-
 cd "$SRC"; rm -rf "$dir"

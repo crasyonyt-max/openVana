@@ -30,8 +30,6 @@ cd       build
 
 make
 
-ulimit -s -H unlimited
-
 make install
 
 chown -v -R root:root $(gcc -print-file-name=include){,-fixed}

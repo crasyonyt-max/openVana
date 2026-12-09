@@ -18,13 +18,4 @@ make
 
 make install
 
-make distclean
-./configure --prefix=/usr                \
-            --enable-hashes=strong,glibc \
-            --enable-obsolete-api=glibc  \
-            --disable-static             \
-            --disable-failure-tokens
-make
-cp -av --remove-destination .libs/libcrypt.so.1* /usr/lib
-
 cd "$SRC"; rm -rf "$dir"

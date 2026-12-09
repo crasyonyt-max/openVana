@@ -34,8 +34,6 @@ meson setup ..                \
 
 ninja
 
-echo 'NAME="Linux From Scratch"' > /etc/os-release
-
 ninja install
 
 tar -xf ../../systemd-man-pages-261.2.tar.xz \

@@ -6,8 +6,6 @@ pkg=gmp-6.3.0.tar.xz
 dir=$(tar -tf "$pkg" | head -1 | cut -d/ -f1)
 rm -rf "$dir"; tar -xf "$pkg"; cd "$dir"
 
-ABI=32 ./configure ...
-
 sed -i '/long long t1;/,+1s/()/(...)/' configure
 
 ./configure --prefix=/usr    \
@@ -17,8 +15,6 @@ sed -i '/long long t1;/,+1s/()/(...)/' configure
 
 make
 make html
-
-cat $(find -name '*.log') | grep -c ^PASS
 
 make install
 make install-html

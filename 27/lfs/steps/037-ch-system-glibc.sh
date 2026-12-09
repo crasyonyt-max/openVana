@@ -22,24 +22,9 @@ cd       build
 
 make
 
-grep "Timed out" $(find -name \*.out)
-
 touch /etc/ld.so.conf
 
 sed '/test-installation/s@$(PERL)@echo not running@' -i ../Makefile
-
-rm -f /usr/sbin/nscd
-
-systemctl disable --now nscd
-
-make DESTDIR=$PWD/dest install
-install -vm755 dest/usr/lib/*.so.* /usr/lib
-
-DIR=$(dirname $(gcc -print-libgcc-file-name))
-[ -e $DIR/include/limits.h ]    || mv $DIR/include{-fixed,}/limits.h
-[ -e $DIR/include/syslimits.h ] || mv $DIR/include{-fixed,}/syslimits.h
-rm -rfv $DIR/include-fixed/*
-unset DIR
 
 make install
 
@@ -80,8 +65,6 @@ localedef -i zh_CN -f GB18030 zh_CN.GB18030
 localedef -i zh_HK -f BIG5-HKSCS zh_HK.BIG5-HKSCS
 localedef -i zh_TW -f UTF-8 zh_TW.UTF-8
 
-make localedata/install-locales
-
 cat > /etc/nsswitch.conf << "EOF"
 # Begin /etc/nsswitch.conf
 
@@ -116,8 +99,6 @@ cp -v zone.tab zone1970.tab iso3166.tab $ZONEINFO
 zic -d $ZONEINFO -p America/New_York
 unset ZONEINFO tz
 
-tzselect
-
 ln -sfv /usr/share/zoneinfo/<xxx> /etc/localtime
 
 cat > /etc/ld.so.conf << "EOF"
@@ -126,12 +107,5 @@ cat > /etc/ld.so.conf << "EOF"
 /opt/lib
 
 EOF
-
-cat >> /etc/ld.so.conf << "EOF"
-# Add an include directory
-include /etc/ld.so.conf.d/*.conf
-
-EOF
-mkdir -pv /etc/ld.so.conf.d
 
 cd "$SRC"; rm -rf "$dir"

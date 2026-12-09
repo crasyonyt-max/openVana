@@ -25,8 +25,6 @@ rm -rf "$dir"; tar -xf "$pkg"; cd "$dir"
 
 make
 
-touch /etc/fstab
-
 make install
 
 cd "$SRC"; rm -rf "$dir"
