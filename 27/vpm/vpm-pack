@@ -1,0 +1,26 @@
+#!/usr/bin/env python3
+"""vpm-pack — build a .vpm package from an installed directory tree.
+Usage: vpm-pack DESTDIR NAME VERSION "DESCRIPTION" [DEP,DEP,...] [OUTDIR]"""
+import json, os, subprocess, sys, tarfile, tempfile
+
+destdir, name, version, desc = sys.argv[1:5]
+deps = [d for d in (sys.argv[5] if len(sys.argv) > 5 else "").split(",") if d]
+outdir = sys.argv[6] if len(sys.argv) > 6 else "."
+info = {"name": name, "version": version, "description": desc, "depends": deps}
+for hook in ("post_install", "pre_remove"):
+    f = os.path.join(destdir, f".{hook}")
+    if os.path.exists(f):
+        info[hook] = open(f).read(); os.remove(f)
+out = os.path.join(outdir, f"{name}-{version}.vpm")
+with tempfile.TemporaryDirectory() as tmp:
+    tarpath = os.path.join(tmp, "pkg.tar")
+    with tarfile.open(tarpath, "w", format=tarfile.PAX_FORMAT) as tar:
+        data = json.dumps(info, indent=1).encode()
+        ti = tarfile.TarInfo(".VPMINFO"); ti.size = len(data); ti.mode = 0o644
+        import io; tar.addfile(ti, io.BytesIO(data))
+        for entry in sorted(os.listdir(destdir)):
+            tar.add(os.path.join(destdir, entry), arcname=entry,
+                    filter=lambda t: (setattr(t, "uid", 0), setattr(t, "gid", 0),
+                                      setattr(t, "uname", "root"), setattr(t, "gname", "root"), t)[-1])
+    subprocess.run(["zstd", "-q", "-19", "-T0", "-f", tarpath, "-o", out], check=True)
+print(out)

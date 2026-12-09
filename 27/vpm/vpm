@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""vpm — the openVana 27 package manager.
+
+  vpm update                 fetch the package index
+  vpm upgrade                install newer versions of installed packages
+  vpm install NAME|FILE ...  install packages (with dependencies) or local .vpm files
+  vpm remove NAME ...        remove packages
+  vpm search TEXT            search the index
+  vpm list                   installed packages
+  vpm info NAME              package details
+  vpm files NAME             files of an installed package
+  vpm owns PATH              which package installed a file
+
+A package (name-version.vpm) is a zstd-compressed tar archive with the files to install
+(relative to /) and a .VPMINFO file (JSON: name, version, depends, description, and optional
+"post_install" / "pre_remove" shell snippets). The index lists every package with its
+SHA-256 checksum; a package is only installed when the checksum matches.
+"""
+import hashlib, io, json, os, shutil, subprocess, sys, tarfile, tempfile, urllib.request
+
+ROOT = os.environ.get("VPM_ROOT", "/")
+CONF = os.path.join(ROOT, "etc/vpm.conf")
+DB = os.path.join(ROOT, "var/lib/vpm")
+CACHE = os.path.join(ROOT, "var/cache/vpm")
+DEFAULT_REPO = "https://github.com/crasyonyt-max/openVana/releases/download/vpm-27"
+
+
+def die(msg):
+    print(f"vpm: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def repo_url():
+    if os.path.exists(CONF):
+        for line in open(CONF):
+            if line.strip().startswith("repo") and "=" in line:
+                return line.split("=", 1)[1].strip().rstrip("/")
+    return DEFAULT_REPO
+
+
+def vercmp(a, b):
+    """compare versions like 1.2.10 > 1.2.9; returns -1, 0, 1"""
+    import re
+    pa = [int(x) if x.isdigit() else x for x in re.split(r"[.\-_+]", a)]
+    pb = [int(x) if x.isdigit() else x for x in re.split(r"[.\-_+]", b)]
+    for x, y in zip(pa, pb):
+        if x == y:
+            continue
+        if type(x) != type(y):
+            x, y = str(x), str(y)
+        return -1 if x < y else 1
+    return (len(pa) > len(pb)) - (len(pa) < len(pb))
+
+
+def index():
+    path = os.path.join(DB, "index.json")
+    if not os.path.exists(path):
+        die("no package index yet, run: vpm update")
+    return {p["name"]: p for p in json.load(open(path))["packages"]}
+
+
+def installed():
+    d = os.path.join(DB, "installed")
+    if not os.path.isdir(d):
+        return {}
+    return {n: json.load(open(os.path.join(d, n, "info.json"))) for n in sorted(os.listdir(d))}
+
+
+def need_root():
+    if os.geteuid() != 0 and ROOT == "/":
+        die("this needs root, try: sudo vpm " + " ".join(sys.argv[1:]))
+
+
+def fetch(url, dest):
+    with urllib.request.urlopen(url, timeout=60) as r, open(dest + ".part", "wb") as f:
+        shutil.copyfileobj(r, f)
+    os.replace(dest + ".part", dest)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def open_pkg(path):
+    """returns (info, tarfile) for a .vpm file (tar.zst, unpacked with the zstd tool)"""
+    raw = subprocess.run(["zstd", "-dcq", path], check=True, stdout=subprocess.PIPE).stdout
+    tar = tarfile.open(fileobj=io.BytesIO(raw))
+    info = json.load(tar.extractfile(".VPMINFO"))
+    return info, tar
+
+
+def owner_map():
+    owners = {}
+    for name in installed():
+        for f in open(os.path.join(DB, "installed", name, "files")).read().split("\n"):
+            if f:
+                owners[f] = name
+    return owners
+
+
+def install_file(path):
+    info, tar = open_pkg(path)
+    name = info["name"]
+    members = [m for m in tar.getmembers() if m.name != ".VPMINFO"]
+    for m in members:                       # refuse unsafe paths
+        if m.name.startswith("/") or ".." in m.name.split("/"):
+            die(f"{os.path.basename(path)}: unsafe path {m.name}")
+    owners = owner_map()
+    conflicts = [m.name for m in members if not m.isdir() and owners.get(m.name, name) != name]
+    if conflicts:
+        die(f"{name}: files belong to other packages: " + ", ".join(conflicts[:5]))
+    old = installed().get(name)
+    old_files = set()
+    if old:
+        old_files = set(open(os.path.join(DB, "installed", name, "files")).read().split("\n")) - {""}
+    tar.extractall(ROOT, members=members, filter="tar")
+    new_files = {m.name for m in members if not m.isdir()}
+    for f in sorted(old_files - new_files, reverse=True):   # files dropped by the new version
+        try:
+            os.remove(os.path.join(ROOT, f))
+        except FileNotFoundError:
+            pass
+    d = os.path.join(DB, "installed", name)
+    os.makedirs(d, exist_ok=True)
+    json.dump(info, open(os.path.join(d, "info.json"), "w"), indent=1)
+    open(os.path.join(d, "files"), "w").write("\n".join(sorted(new_files)) + "\n")
+    if info.get("post_install"):
+        subprocess.run(["sh", "-c", info["post_install"]], cwd=ROOT, check=False)
+    print(f"installed {name} {info['version']}" + (f" (was {old['version']})" if old else ""))
+
+
+def resolve(names, idx, have):
+    order, seen = [], set()
+    def visit(n):
+        if n in seen or n in have:
+            return
+        if n not in idx:
+            die(f"package not found: {n}")
+        seen.add(n)
+        for dep in idx[n].get("depends", []):
+            visit(dep)
+        order.append(n)
+    for n in names:
+        visit(n)
+    return order
+
+
+def download(pkgs, idx):
+    os.makedirs(CACHE, exist_ok=True)
+    files = []
+    for n in pkgs:
+        p = idx[n]
+        dest = os.path.join(CACHE, p["file"])
+        if not (os.path.exists(dest) and sha256(dest) == p["sha256"]):
+            print(f"downloading {p['file']} ...")
+            fetch(f"{repo_url()}/{p['file']}", dest)
+        if sha256(dest) != p["sha256"]:
+            os.remove(dest)
+            die(f"{p['file']}: checksum mismatch, download refused")
+        files.append(dest)
+    return files
+
+
+def cmd_update(_):
+    need_root()
+    os.makedirs(DB, exist_ok=True)
+    fetch(f"{repo_url()}/index.json", os.path.join(DB, "index.json"))
+    print(f"{len(index())} packages available")
+
+
+def cmd_install(args):
+    need_root()
+    local = [a for a in args if a.endswith(".vpm") and os.path.exists(a)]
+    names = [a for a in args if a not in local]
+    if names:
+        idx, have = index(), installed()
+        for f in download(resolve(names, idx, have), idx):
+            install_file(f)
+    for f in local:
+        install_file(f)
+
+
+def cmd_upgrade(_):
+    need_root()
+    idx, have = index(), installed()
+    todo = [n for n, i in have.items() if n in idx and vercmp(idx[n]["version"], i["version"]) > 0]
+    if not todo:
+        print("everything is up to date")
+        return
+    for f in download(todo, idx):
+        install_file(f)
+
+
+def cmd_remove(args):
+    need_root()
+    have = installed()
+    for name in args:
+        if name not in have:
+            die(f"not installed: {name}")
+        users = [n for n, i in have.items() if name in i.get("depends", []) and n not in args]
+        if users:
+            die(f"{name} is needed by: {', '.join(users)}")
+    for name in args:
+        info = have[name]
+        if info.get("pre_remove"):
+            subprocess.run(["sh", "-c", info["pre_remove"]], cwd=ROOT, check=False)
+        d = os.path.join(DB, "installed", name)
+        for f in sorted(open(os.path.join(d, "files")).read().split("\n"), reverse=True):
+            if f:
+                try:
+                    os.remove(os.path.join(ROOT, f))
+                except (FileNotFoundError, IsADirectoryError):
+                    pass
+        shutil.rmtree(d)
+        print(f"removed {name}")
+
+
+def cmd_search(args):
+    text = " ".join(args).lower()
+    for n, p in sorted(index().items()):
+        if text in n.lower() or text in p.get("description", "").lower():
+            mark = " [installed]" if n in installed() else ""
+            print(f"{n} {p['version']}{mark}\n    {p.get('description', '')}")
+
+
+def cmd_list(_):
+    for n, i in installed().items():
+        print(f"{n} {i['version']}")
+
+
+def cmd_info(args):
+    have = installed()
+    idx = index() if os.path.exists(os.path.join(DB, "index.json")) else {}
+    for n in args:
+        p = have.get(n) or idx.get(n) or die(f"unknown package: {n}")
+        print(f"Name:        {n}\nVersion:     {p['version']}\nDepends:     {', '.join(p.get('depends', [])) or '-'}\n"
+              f"Description: {p.get('description', '')}\nInstalled:   {have[n]['version'] if n in have else 'no'}")
+
+
+def cmd_files(args):
+    for n in args:
+        f = os.path.join(DB, "installed", n, "files")
+        if not os.path.exists(f):
+            die(f"not installed: {n}")
+        print(open(f).read().strip())
+
+
+def cmd_owns(args):
+    owners = owner_map()
+    for a in args:
+        rel = os.path.relpath(os.path.abspath(a), "/")
+        print(f"{a}: {owners.get(rel, 'not owned by any package')}")
+
+
+CMDS = {"update": cmd_update, "upgrade": cmd_upgrade, "install": cmd_install, "remove": cmd_remove,
+        "search": cmd_search, "list": cmd_list, "info": cmd_info, "files": cmd_files, "owns": cmd_owns}
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2 or sys.argv[1] not in CMDS:
+        print(__doc__.split("\n\n")[1] if len(sys.argv) < 2 else f"vpm: unknown command {sys.argv[1]}")
+        sys.exit(0 if len(sys.argv) < 2 else 2)
+    CMDS[sys.argv[1]](sys.argv[2:])

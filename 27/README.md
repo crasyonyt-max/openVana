@@ -1,0 +1,61 @@
+# openVana 27
+
+A complete everyday desktop operating system, built entirely from source:
+**Linux From Scratch** as the base, its own package manager **vpm**, its own kernel
+**VanaKernel 27**, and a desktop written from scratch in a synthwave design.
+
+> **Status: stage 1 of 6 (in development).** The base system is being built.
+> The desktop follows in the next stages.
+
+## Plan
+
+| Area | openVana 27 |
+|---|---|
+| **Base** | Linux From Scratch 13.1 (systemd), everything compiled from source |
+| **Kernel** | VanaKernel 27: Linux 6.18 LTS with NTSync (Wine games), Intel SOF audio, Wi-Fi, live boot |
+| **Packages** | `vpm`: openVana's own package manager, packages built on GitHub |
+| **Desktop** | Built from scratch: window manager (wlroots), taskbar with the striped "27" start button, start menu, quick settings, notifications, lock screen, settings |
+| **Design** | Synthwave: neon pink `#FF2BD6`, cyan `#3FD7FF`, violet `#8A3BFF`, night blue `#0B0420`; angular, slanted shapes |
+| **Browser** | Vana Browser (WebKitGTK) |
+| **Files** | Own file explorer, opens `.exe` with Wine |
+| **Boot** | Synthwave boot animation and startup sound |
+
+## Roadmap
+
+1. **Base:** LFS, VanaKernel 27, `vpm`, bootable live ISO (text mode). *In progress.*
+2. **Graphics and sound:** Mesa, Wayland, PipeWire.
+3. **Desktop stage 1:** window manager, taskbar, start menu, wallpaper.
+4. **Desktop stage 2:** quick settings, notifications, lock and login screen.
+5. **Desktop stage 3:** settings app, file explorer, graphical installer.
+6. **Apps:** Vana Browser, Wine.
+
+## How the base is built
+
+The build scripts are **generated from the LFS book** (`lfs/genscripts.py`): one script per
+book section, in book order. They're committed in `lfs/steps/`, so every command is visible.
+
+- **Left out:** test suites, and the parts openVana 27 does itself (kernel, boot loader, network, branding).
+- **`lfs/run.sh`:** downloads and verifies the sources, then runs the steps exactly as the book describes: as the user `lfs` for the cross toolchain, then inside the chroot. Finished steps are recorded, so a build can resume.
+
+```sh
+sudo ./build.sh all      # LFS base -> openVana setup -> VanaKernel 27 -> out/openvana-27-preview-x86_64.iso
+```
+
+You need a Linux host with the [LFS host requirements](https://www.linuxfromscratch.org/lfs/view/stable-systemd/chapter02/hostreqs.html),
+`/bin/sh` pointing to bash, about 30 GB of disk space, and a few hours.
+
+## vpm
+
+```sh
+vpm update                 # fetch the package index
+vpm install NAME           # install (with dependencies)
+vpm upgrade                # install updates
+vpm remove NAME            # remove
+vpm search TEXT / list / info NAME / files NAME / owns PATH
+```
+
+Packages are `.vpm` files: a zstd tar archive plus a `.VPMINFO` description. Every download
+is checked against the SHA-256 checksum in the package index before it is installed.
+`vpm-pack` builds packages, and `vpm-index` writes the index.
+
+Licensed under the GNU GPL v3; every package keeps its own license.

@@ -1,0 +1,20 @@
+#!/usr/bin/env python3
+"""vpm-index — write index.json for a directory of .vpm packages.
+Usage: vpm-index DIR   (keeps only the newest version of each package)"""
+import hashlib, importlib.machinery, json, os, sys
+vpm = importlib.machinery.SourceFileLoader("vpm", os.path.join(os.path.dirname(os.path.abspath(__file__)), "vpm")).load_module()
+d = sys.argv[1]
+best = {}
+for f in sorted(os.listdir(d)):
+    if not f.endswith(".vpm"):
+        continue
+    info, _ = vpm.open_pkg(os.path.join(d, f))
+    h = hashlib.sha256(open(os.path.join(d, f), "rb").read()).hexdigest()
+    entry = {"name": info["name"], "version": info["version"], "description": info.get("description", ""),
+             "depends": info.get("depends", []), "file": f, "sha256": h, "size": os.path.getsize(os.path.join(d, f))}
+    old = best.get(info["name"])
+    if not old or vpm.vercmp(entry["version"], old["version"]) > 0:
+        best[info["name"]] = entry
+json.dump({"distribution": "openVana 27", "packages": sorted(best.values(), key=lambda p: p["name"])},
+          open(os.path.join(d, "index.json"), "w"), indent=1)
+print(f"{len(best)} packages in {d}/index.json")

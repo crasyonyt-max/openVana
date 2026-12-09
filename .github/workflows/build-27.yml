@@ -1,0 +1,94 @@
+name: Build openVana 27
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["27/**", "!27/docs/**", "!27/README.md", ".github/workflows/build-27.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-27
+  cancel-in-progress: true
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    env:
+      LFS: /mnt/lfs
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build host (LFS requirements)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q gawk bison texinfo m4 patch g++ xz-utils zstd \
+            squashfs-tools xorriso mtools grub-pc-bin grub-efi-amd64-bin grub-common \
+            bc flex libelf-dev libssl-dev cpio
+          sudo ln -sf bash /bin/sh          # LFS needs /bin/sh -> bash
+          sudo mkdir -p /mnt/lfs && df -h /mnt /
+
+      # the LFS base takes hours: it is cached and only rebuilt when the book or the scripts change
+      - name: Restore LFS base
+        id: lfscache
+        uses: actions/cache/restore@v4
+        with:
+          path: /mnt/lfs-base.tar.zst
+          key: lfs-base-${{ hashFiles('27/lfs/**') }}
+
+      - name: Build LFS base
+        if: steps.lfscache.outputs.cache-hit != 'true'
+        run: |
+          sudo LFS=$LFS ./27/lfs/run.sh sources
+          sudo LFS=$LFS LOGS=/mnt/lfs-logs ./27/lfs/run.sh build
+          sudo tar -C /mnt -I 'zstd -T0 -6' --exclude=lfs/sources -cf /mnt/lfs-base.tar.zst lfs
+          ls -lh /mnt/lfs-base.tar.zst
+
+      - name: Save LFS base
+        if: steps.lfscache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /mnt/lfs-base.tar.zst
+          key: lfs-base-${{ hashFiles('27/lfs/**') }}
+
+      - name: Unpack LFS base
+        if: steps.lfscache.outputs.cache-hit == 'true'
+        run: sudo tar -C /mnt -I zstd -xf /mnt/lfs-base.tar.zst
+
+      - name: openVana 27 system setup
+        run: sudo LFS=$LFS ./27/build.sh system
+
+      - name: VanaKernel 27
+        run: sudo LFS=$LFS OUT=/mnt/out ./27/build.sh kernel
+
+      - name: ISO
+        run: sudo LFS=$LFS OUT=/mnt/out ./27/build.sh iso
+
+      - name: Publish preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ISO=/mnt/out/openvana-27-preview-x86_64.iso
+          sudo chown "$(id -u)" "$ISO"; ls -lh "$ISO"
+          (cd /mnt/out && sha256sum openvana-27-preview-x86_64.iso > openvana-27-preview-x86_64.iso.sha256)
+          gh release delete 27-preview --yes --cleanup-tag || true
+          gh release create 27-preview "$ISO" "$ISO.sha256" --prerelease --latest=false \
+            --title "openVana 27 (preview, stage 1)" \
+            --notes "Stage 1 preview of openVana 27: Linux From Scratch 13.1 (systemd) base, VanaKernel 27 $(cat /mnt/out/kernel/release), vpm package manager. Text mode only; the openVana 27 desktop follows in the next stages. Built from ${GITHUB_SHA::7}."
+
+      - name: Report failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(ls -t /mnt/lfs-logs/*.log 2>/dev/null | head -1 || true)
+          { echo '### openVana 27 build failed'
+            [ -n "$last" ] && echo "Last LFS step: \`$(basename "$last")\`"
+            echo '```'; [ -n "$last" ] && sudo tail -c 50000 "$last"; echo '```'; } > comment.md
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@comment.md

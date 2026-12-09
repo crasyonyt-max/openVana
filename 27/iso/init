@@ -1,0 +1,22 @@
+#!/bin/bash
+# openVana 27 initramfs: find the boot medium, start the live system from it.
+export PATH=/usr/bin:/usr/sbin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs devtmpfs /dev
+rescue() { echo "openVana 27: $*"; echo "Starting a rescue shell."; exec bash; }
+
+for i in $(seq 1 30); do                       # USB sticks can take a moment to appear
+    dev=$(blkid -L OPENVANA27 2>/dev/null) && break
+    sleep 1
+done
+[ -n "${dev:-}" ] || rescue "boot medium (label OPENVANA27) not found"
+mkdir -p /media /lower /rw /newroot
+mount -o ro "$dev" /media || rescue "cannot mount $dev"
+mount -o ro,loop /media/live/rootfs.sqfs /lower || rescue "cannot mount the system image"
+mount -t tmpfs -o mode=755 tmpfs /rw
+mkdir -p /rw/upper /rw/work
+mount -t overlay overlay -o lowerdir=/lower,upperdir=/rw/upper,workdir=/rw/work /newroot \
+    || rescue "cannot start the live system"
+mkdir -p /newroot/run/openvana-live && mount --move /media /newroot/run/openvana-live
+umount /proc /sys
+mount --move /dev /newroot/dev
+exec switch_root /newroot /usr/lib/systemd/systemd
