@@ -30,7 +30,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q gawk bison texinfo m4 patch g++ xz-utils zstd \
             squashfs-tools xorriso mtools grub-pc-bin grub-efi-amd64-bin grub-common \
-            bc flex libelf-dev libssl-dev cpio
+            bc flex libelf-dev libssl-dev cpio kmod
           sudo ln -sf bash /bin/sh          # LFS needs /bin/sh -> bash
           sudo mkdir -p /mnt/lfs && df -h /mnt /
 
