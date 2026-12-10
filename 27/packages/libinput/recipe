@@ -1,0 +1,12 @@
+# libinput (BLFS 13.1) — mouse, keyboard and touchpad handling for the window manager
+version=1.31.3
+source=https://gitlab.freedesktop.org/libinput/libinput/-/archive/1.31.3/libinput-1.31.3.tar.gz
+md5=022aa3838b0cf8b932c0e4a4dbeac150
+depends="libevdev mtdev"
+description="Input device library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D debug-gui=false -D tests=false \
+          -D libwacom=false -D documentation=false -D udev-dir=/usr/lib/udev
+    ninja -C build
+    ninja -C build install
+}

@@ -1,0 +1,11 @@
+# libdrm (BLFS 13.1) — access to the graphics card (DRM)
+version=2.4.134
+source=https://dri.freedesktop.org/libdrm/libdrm-2.4.134.tar.xz
+md5=0e70607bb5c2f7ecbc411e6a2fab8b22
+depends=""
+description="Direct Rendering Manager userspace library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D udev=true -D valgrind=disabled -D tests=false
+    ninja -C build
+    ninja -C build install
+}

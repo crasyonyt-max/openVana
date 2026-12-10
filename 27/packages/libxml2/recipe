@@ -1,0 +1,12 @@
+# libxml2 (BLFS 13.1) — XML library (needed by wayland-scanner)
+version=2.15.3
+source=https://download.gnome.org/sources/libxml2/2.15/libxml2-2.15.3.tar.xz
+md5=b7b0123654f86ebf630a5cbedaafdece
+depends=""
+description="XML parser library"
+build() {
+    ./configure --prefix=/usr --sysconfdir=/etc --disable-static --with-history \
+                --with-icu=no --docdir=/usr/share/doc/libxml2-2.15.3
+    make
+    make install
+}

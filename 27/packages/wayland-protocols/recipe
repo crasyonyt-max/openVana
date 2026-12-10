@@ -1,0 +1,11 @@
+# wayland-protocols (BLFS 13.1)
+version=1.49
+source=https://gitlab.freedesktop.org/wayland/wayland-protocols/-/releases/1.49/downloads/wayland-protocols-1.49.tar.xz
+md5=5685f769a227f2d4143d983ad07edaba
+depends="wayland"
+description="Extra Wayland protocols"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D tests=false
+    ninja -C build
+    ninja -C build install
+}

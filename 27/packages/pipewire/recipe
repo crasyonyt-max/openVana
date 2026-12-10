@@ -1,0 +1,14 @@
+# PipeWire (BLFS 13.1) — the sound server (PulseAudio-compatible), with WirePlumber as session manager
+version=1.6.8
+source=https://gitlab.freedesktop.org/pipewire/pipewire/-/archive/1.6.8/pipewire-1.6.8.tar.bz2
+md5=9ae75812a76951c93210a26272c90ef3
+depends="alsa-lib glib2"
+description="Audio server"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D session-managers="[]" -D tests=disabled \
+          -D examples=disabled -D man=disabled -D docs=disabled -D bluez5=disabled -D x11=disabled \
+          -D gstreamer=disabled -D libcamera=disabled -D jack=disabled -D jack-devel=false \
+          -D vulkan=disabled -D sdl2=disabled
+    ninja -C build
+    ninja -C build install
+}

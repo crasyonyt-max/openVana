@@ -64,6 +64,26 @@ jobs:
       - name: openVana 27 system setup
         run: sudo LFS=$LFS ./27/build.sh system
 
+      # stage 2: graphics, input and sound as vpm packages (LLVM alone takes about an hour,
+      # so built packages are cached and only rebuilt when a recipe changes)
+      - name: Restore packages
+        id: pkgcache
+        uses: actions/cache/restore@v4
+        with:
+          path: /mnt/repo
+          key: vpm-repo-${{ hashFiles('27/packages/**', '27/lfs/**') }}
+          restore-keys: vpm-repo-
+
+      - name: Build packages
+        run: sudo LFS=$LFS REPO=/mnt/repo ./27/packages/build-pkg.sh $(grep -v '^#' 27/packages/stage2.list)
+
+      - name: Save packages
+        if: steps.pkgcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /mnt/repo
+          key: vpm-repo-${{ hashFiles('27/packages/**', '27/lfs/**') }}
+
       - name: VanaKernel 27
         run: sudo LFS=$LFS OUT=/mnt/out ./27/build.sh kernel
 
@@ -82,6 +102,15 @@ jobs:
             --title "openVana 27 (preview, stage 1)" \
             --notes "Stage 1 preview of openVana 27: Linux From Scratch 13.1 (systemd) base, VanaKernel 27 $(cat /mnt/out/kernel/release), vpm package manager. Text mode only; the openVana 27 desktop follows in the next stages. Built from ${GITHUB_SHA::7}."
 
+      - name: Publish vpm package source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo chown -R "$(id -u)" /mnt/repo
+          gh release view vpm-27 >/dev/null 2>&1 || gh release create vpm-27 --prerelease --latest=false \
+            --title "openVana 27 packages (vpm)" --notes "Package source of the openVana 27 package manager vpm. Used by: vpm update / vpm install."
+          gh release upload vpm-27 /mnt/repo/*.vpm /mnt/repo/index.json --clobber
+
       - name: Report failure
         if: failure()
         env:
@@ -90,5 +119,7 @@ jobs:
           last=$(ls -t /mnt/lfs-logs/*.log 2>/dev/null | head -1 || true)
           { echo '### openVana 27 build failed'
             [ -n "$last" ] && echo "Last LFS step: \`$(basename "$last")\`"
-            echo '```'; [ -n "$last" ] && sudo tail -c 50000 "$last"; echo '```'; } > comment.md
+            echo '```'; [ -n "$last" ] && sudo tail -c 30000 "$last"; echo '```'
+            pl=$(ls -t /mnt/repo/*.log 2>/dev/null | head -1 || true)
+            [ -n "$pl" ] && { echo "Last package log: \`$(basename "$pl")\`"; echo '```'; sudo tail -c 20000 "$pl"; echo '```'; }; } > comment.md
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -F body=@comment.md

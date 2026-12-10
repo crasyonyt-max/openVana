@@ -1,0 +1,13 @@
+# WirePlumber (BLFS 13.1) — PipeWire session manager; sound starts automatically for every user
+version=0.5.15
+source=https://gitlab.freedesktop.org/pipewire/wireplumber/-/archive/0.5.15/wireplumber-0.5.15.tar.bz2
+md5=dba978afa67ba317d99ef03285ad4733
+depends="pipewire lua glib2"
+description="PipeWire session manager"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D system-lua=true -D introspection=disabled \
+          -D doc=disabled -D tests=false -D elogind=disabled
+    ninja -C build
+    ninja -C build install
+    systemctl enable --global pipewire.socket pipewire-pulse.socket wireplumber
+}

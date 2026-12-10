@@ -1,0 +1,11 @@
+# xkeyboard-config (BLFS 13.1) — keyboard layout data (data only, no X11 needed)
+version=2.48
+source=https://www.x.org/pub/individual/data/xkeyboard-config/xkeyboard-config-2.48.tar.xz
+md5=575106aff79b589abe4aff6c4bff4782
+depends=""
+description="Keyboard layout descriptions"
+build() {
+    meson setup build --prefix=/usr --buildtype=release
+    ninja -C build
+    ninja -C build install
+}

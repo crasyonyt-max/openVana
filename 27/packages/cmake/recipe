@@ -1,0 +1,13 @@
+# CMake (BLFS 13.1) — build system, needed for LLVM (bundled libraries: no extra dependencies)
+version=4.4.2
+source=https://cmake.org/files/v4.4/cmake-4.4.2.tar.gz
+md5=6911f0379d901db23619413f092b99ef
+depends=""
+description="Cross-platform build system"
+build() {
+    sed -i '/"lib64"/s/64//' Modules/GNUInstallDirs.cmake
+    ./bootstrap --prefix=/usr --no-system-libs --mandir=/share/man --parallel=$NINJAJOBS \
+                --docdir=/share/doc/cmake-4.4.2
+    make
+    make install
+}

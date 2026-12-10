@@ -1,0 +1,11 @@
+# libevdev (BLFS 13.1) — input device events
+version=1.13.6
+source=https://www.freedesktop.org/software/libevdev/libevdev-1.13.6.tar.xz
+md5=4202ff132e3efe95fe9ca2c4f8f119f7
+depends=""
+description="Wrapper library for evdev input devices"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D documentation=disabled -D tests=disabled
+    ninja -C build
+    ninja -C build install
+}

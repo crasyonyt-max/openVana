@@ -1,0 +1,10 @@
+# PyYAML (BLFS 13.1) — needed to build Mesa
+version=6.0.3
+source=https://files.pythonhosted.org/packages/source/P/PyYAML/pyyaml-6.0.3.tar.gz
+md5=dbc6f815cd75160ccf12e470be1c8d6e
+depends=""
+description="YAML parser for Python (build tool for Mesa)"
+build() {
+    pip3 wheel -w dist --no-build-isolation --no-deps --no-cache-dir $PWD
+    pip3 install --no-index --find-links dist --no-user PyYAML
+}

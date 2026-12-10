@@ -1,0 +1,16 @@
+# openVana 27 stage 2: graphics, input and sound (build order is resolved from 'depends')
+libxml2
+wayland
+wayland-protocols
+libdrm
+xkeyboard-config
+libxkbcommon
+mtdev
+libevdev
+libinput
+alsa-lib
+glib2
+lua
+pipewire
+wireplumber
+mesa

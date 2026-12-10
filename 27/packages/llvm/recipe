@@ -1,0 +1,22 @@
+# LLVM (BLFS 13.1) — compiler libraries for Mesa (AMD radeonsi, llvmpipe software rendering).
+# Only LLVM itself: clang and compiler-rt are not needed by Mesa and would double the build time.
+version=22.1.8
+source=https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz
+md5=69065494ebcb1150b2a329c1b3db7584
+patches="llvm-22.1.8-upstream_fix-1.patch"
+depends="cmake"
+description="LLVM compiler infrastructure (libraries for Mesa)"
+build() {
+    patch -Np1 -i /sources/llvm-22.1.8-upstream_fix-1.patch
+    grep -rl '#!.*python$' | xargs sed -i '1s/python$/python3/'
+    mkdir -v llvm/build
+    cd llvm/build
+    CC=gcc CXX=g++ cmake -D CMAKE_INSTALL_PREFIX=/usr -D CMAKE_SKIP_INSTALL_RPATH=ON \
+          -D LLVM_ENABLE_FFI=ON -D CMAKE_BUILD_TYPE=Release -D LLVM_BUILD_LLVM_DYLIB=ON \
+          -D LLVM_LINK_LLVM_DYLIB=ON -D LLVM_ENABLE_RTTI=ON -D LLVM_TARGETS_TO_BUILD="host;AMDGPU" \
+          -D LLVM_BINUTILS_INCDIR=/usr/include -D LLVM_INCLUDE_BENCHMARKS=OFF \
+          -D LLVM_INCLUDE_TESTS=OFF -D LLVM_INCLUDE_EXAMPLES=OFF -D LLVM_BUILD_DOCS=OFF \
+          -W no-author -G Ninja ..
+    ninja
+    ninja install
+}

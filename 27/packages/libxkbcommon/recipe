@@ -1,0 +1,14 @@
+# libxkbcommon (BLFS 13.1) — keyboard handling for Wayland (without X11 support)
+version=1.13.2
+source=https://github.com/lfs-book/libxkbcommon/archive/v1.13.2/libxkbcommon-1.13.2.tar.gz
+md5=07f838f575d62c267cfc53eaf5ee739b
+patches="libxkbcommon-1.13.2-upstream_fix-1.patch"
+depends="xkeyboard-config wayland wayland-protocols libxml2"
+description="Keyboard keymap library"
+build() {
+    patch -Np1 -i /sources/libxkbcommon-1.13.2-upstream_fix-1.patch
+    meson setup build --prefix=/usr --buildtype=release -D enable-docs=false \
+          -D enable-x11=false -D enable-wayland=true
+    ninja -C build
+    ninja -C build install
+}

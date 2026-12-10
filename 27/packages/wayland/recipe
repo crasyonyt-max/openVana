@@ -1,0 +1,11 @@
+# Wayland (BLFS 13.1) — the display protocol of the openVana 27 desktop
+version=1.26.0
+source=https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.26.0/downloads/wayland-1.26.0.tar.xz
+md5=64c593ccf6820635765a952ec5f34fbb
+depends="libxml2"
+description="Wayland display protocol libraries and wayland-scanner"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D documentation=false -D tests=false
+    ninja -C build
+    ninja -C build install
+}

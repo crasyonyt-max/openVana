@@ -1,0 +1,11 @@
+# mtdev (BLFS 13.1) — multitouch events (touchpads)
+version=1.1.7
+source=https://bitmath.org/code/mtdev/mtdev-1.1.7.tar.bz2
+md5=483ed7fdf7c1e7b7375c05a62848cce7
+depends=""
+description="Multitouch protocol translation library"
+build() {
+    ./configure --prefix=/usr --disable-static
+    make
+    make install
+}
