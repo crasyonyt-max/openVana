@@ -75,7 +75,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ISO=/mnt/out/openvana-27-preview-x86_64.iso
-          sudo chown "$(id -u)" "$ISO"; ls -lh "$ISO"
+          sudo chown -R "$(id -u)" /mnt/out; ls -lh "$ISO"
           (cd /mnt/out && sha256sum openvana-27-preview-x86_64.iso > openvana-27-preview-x86_64.iso.sha256)
           gh release delete 27-preview --yes --cleanup-tag || true
           gh release create 27-preview "$ISO" "$ISO.sha256" --prerelease --latest=false \
