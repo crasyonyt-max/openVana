@@ -1,0 +1,11 @@
+# libclc (BLFS 13.1) — OpenCL C library, used by Mesa's CLC compiler (Intel drivers)
+version=22.1.8
+source=https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz
+md5=69065494ebcb1150b2a329c1b3db7584
+depends="llvm spirv-llvm-translator"
+description="OpenCL C library for LLVM"
+build() {
+    cmake -S libclc -B libclc/build -D CMAKE_INSTALL_PREFIX=/usr -D CMAKE_BUILD_TYPE=Release -G Ninja
+    ninja -C libclc/build
+    ninja -C libclc/build install
+}

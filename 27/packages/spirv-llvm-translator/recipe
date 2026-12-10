@@ -1,0 +1,13 @@
+# SPIRV-LLVM-Translator (BLFS 13.1) — LLVM <-> SPIR-V, needed by Mesa's CLC (Intel drivers)
+version=22.1.5
+source=https://github.com/KhronosGroup/SPIRV-LLVM-Translator/archive/v22.1.5/SPIRV-LLVM-Translator-22.1.5.tar.gz
+md5=8bdf03a2f7d90da52e358ac78b3e9959
+depends="libxml2 llvm spirv-tools"
+description="LLVM to SPIR-V translator"
+build() {
+    cmake -B build -D CMAKE_INSTALL_PREFIX=/usr -D CMAKE_BUILD_TYPE=Release -D BUILD_SHARED_LIBS=ON \
+          -D CMAKE_SKIP_INSTALL_RPATH=ON -D LLVM_EXTERNAL_SPIRV_HEADERS_SOURCE_DIR=/usr \
+          -D LLVM_INCLUDE_TESTS=OFF -G Ninja
+    ninja -C build
+    ninja -C build install
+}

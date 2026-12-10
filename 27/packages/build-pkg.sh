@@ -23,19 +23,20 @@ build_one() {
     local name=$1 recipe=$HERE/$1/recipe
     [ -f "$recipe" ] || { echo "no recipe: $name"; exit 1; }
     # shellcheck disable=SC1090
-    local version source md5 depends patches=""
-    eval "$(grep -E '^(version|source|md5|depends|patches)=' "$recipe")"
+    local version source md5 depends patches="" release=1
+    eval "$(grep -E '^(version|source|md5|depends|patches|release)=' "$recipe")"
+    local pkgver=$version-$release      # package revision: same upstream version, changed recipe
     if [ -f "$LFS/var/lib/vpm/installed/$name/info.json" ] &&
-       grep -q "\"version\": \"$version\"" "$LFS/var/lib/vpm/installed/$name/info.json"; then
-        echo "$name $version: already built"; return
+       grep -q "\"version\": \"$pkgver\"" "$LFS/var/lib/vpm/installed/$name/info.json"; then
+        echo "$name $pkgver: already built"; return
     fi
     for dep in $depends; do build_one "$dep"; done
-    if [ -s "$REPO/$name-$version.vpm" ]; then          # built before (e.g. CI cache): just install it
-        mount_vfs; cp "$REPO/$name-$version.vpm" "$LFS/tmp/"
-        chroot "$LFS" /usr/bin/env -i PATH=/usr/bin:/usr/sbin python3 /openvana-build/vpm/vpm install "/tmp/$name-$version.vpm" >/dev/null
-        echo "$name $version: installed from $REPO"; return
+    if [ -s "$REPO/$name-$pkgver.vpm" ]; then          # built before (e.g. CI cache): just install it
+        mount_vfs; cp "$REPO/$name-$pkgver.vpm" "$LFS/tmp/"
+        chroot "$LFS" /usr/bin/env -i PATH=/usr/bin:/usr/sbin python3 /openvana-build/vpm/vpm install "/tmp/$name-$pkgver.vpm" >/dev/null
+        echo "$name $pkgver: installed from $REPO"; return
     fi
-    echo "==> $name $version"
+    echo "==> $name $pkgver"
     local tarball=${source##*/}
     [ -s "$LFS/sources/$tarball" ] || curl -fsSL --retry 3 -o "$LFS/sources/$tarball" "$source"
     echo "$md5  $LFS/sources/$tarball" | md5sum -c --quiet
@@ -74,11 +75,11 @@ EOF
     (cd "$LFS" && sed 's|^/||' "$LFS/tmp/files" | tar -cf - --no-recursion -T - ) | tar -xf - -C "$stage"
     local deps_csv; deps_csv=$(echo $depends | tr ' ' ',')
     local desc; desc=$(sed -n 's/^description="\(.*\)"/\1/p' "$recipe")
-    "$HERE/../vpm/vpm-pack" "$stage" "$name" "$version" "$desc" "$deps_csv" "$REPO" >/dev/null
+    "$HERE/../vpm/vpm-pack" "$stage" "$name" "$pkgver" "$desc" "$deps_csv" "$REPO" >/dev/null
     rm -rf "$stage"
-    cp "$REPO/$name-$version.vpm" "$LFS/tmp/"
-    chroot "$LFS" /usr/bin/env -i PATH=/usr/bin:/usr/sbin python3 /openvana-build/vpm/vpm install "/tmp/$name-$version.vpm" >/dev/null
-    echo "    $(wc -l < "$LFS/tmp/files") files -> $name-$version.vpm ($(du -h "$REPO/$name-$version.vpm" | cut -f1))"
+    cp "$REPO/$name-$pkgver.vpm" "$LFS/tmp/"
+    chroot "$LFS" /usr/bin/env -i PATH=/usr/bin:/usr/sbin python3 /openvana-build/vpm/vpm install "/tmp/$name-$pkgver.vpm" >/dev/null
+    echo "    $(wc -l < "$LFS/tmp/files") files -> $name-$pkgver.vpm ($(du -h "$REPO/$name-$pkgver.vpm" | cut -f1))"
 }
 
 for n in "$@"; do build_one "$n"; done

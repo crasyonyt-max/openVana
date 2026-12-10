@@ -1,0 +1,11 @@
+# SPIRV-Headers (BLFS 13.1) — SPIR-V definitions (for the Intel shader compiler in Mesa)
+version=1.4.357.0
+source=https://github.com/KhronosGroup/SPIRV-Headers/archive/vulkan-sdk-1.4.357.0/SPIRV-Headers-vulkan-sdk-1.4.357.0.tar.gz
+md5=085dd07d487c165c0ca7713d726eb6de
+depends="cmake"
+description="SPIR-V header files"
+build() {
+    cmake -B build -D CMAKE_INSTALL_PREFIX=/usr -G Ninja
+    ninja -C build
+    ninja -C build install
+}

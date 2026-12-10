@@ -1,0 +1,13 @@
+# SPIRV-Tools (BLFS 13.1)
+version=1.4.357.0
+source=https://github.com/KhronosGroup/SPIRV-Tools/archive/vulkan-sdk-1.4.357.0/SPIRV-Tools-vulkan-sdk-1.4.357.0.tar.gz
+md5=c357eec1e33bc95e650aa4c8efdd3b13
+depends="cmake spirv-headers"
+description="SPIR-V tools and optimizer"
+build() {
+    cmake -B build -D CMAKE_INSTALL_PREFIX=/usr -D CMAKE_BUILD_TYPE=Release -D SPIRV_WERROR=OFF \
+          -D BUILD_SHARED_LIBS=ON -D SPIRV_TOOLS_BUILD_STATIC=OFF -D SPIRV-Headers_SOURCE_DIR=/usr \
+          -D SPIRV_SKIP_TESTS=ON -G Ninja
+    ninja -C build
+    ninja -C build install
+}

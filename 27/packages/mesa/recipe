@@ -1,9 +1,10 @@
 # Mesa (BLFS 13.1) — 3D graphics. Wayland only (no X11/GLX); drivers: Intel (iris, crocus),
-# AMD (radeonsi, r600), NVIDIA (nouveau), virtual machines (virgl), software (llvmpipe, softpipe)
+# AMD (radeonsi, r600), NVIDIA (nouveau), virtual machines (virgl), software (llvmpipe, softpipe).
+# Intel's drivers need the CLC shader compiler at build time (clang, libclc, SPIRV-LLVM-Translator).
 version=26.1.7
 source=https://mesa.freedesktop.org/archive/mesa-26.1.7.tar.xz
 md5=1a3ea044abc823e2db8c6041e5adcc4f
-depends="libdrm wayland wayland-protocols mako pyyaml llvm"
+depends="libdrm wayland wayland-protocols mako pyyaml llvm spirv-llvm-translator libclc"
 description="OpenGL / EGL / GBM graphics drivers"
 build() {
     meson setup build --prefix=/usr --buildtype=release -D platforms=wayland -D glx=disabled \

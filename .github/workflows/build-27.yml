@@ -75,14 +75,20 @@ jobs:
           restore-keys: vpm-repo-
 
       - name: Build packages
-        run: sudo LFS=$LFS REPO=/mnt/repo ./27/packages/build-pkg.sh $(grep -v '^#' 27/packages/stage2.list)
+        run: |
+          sudo LFS=$LFS REPO=/mnt/repo ./27/packages/build-pkg.sh $(grep -v '^#' 27/packages/stage2.list) \
+            || echo "PKG_FAILED=1" >> "$GITHUB_ENV"
 
+      # saved even when a package failed, so finished packages (LLVM: ~2 h) are never built twice
       - name: Save packages
-        if: steps.pkgcache.outputs.cache-hit != 'true'
+        if: always() && steps.pkgcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: /mnt/repo
           key: vpm-repo-${{ hashFiles('27/packages/**', '27/lfs/**') }}
+
+      - name: Check packages
+        run: '[ -z "${PKG_FAILED:-}" ] || { echo "a package failed to build"; exit 1; }'
 
       - name: VanaKernel 27
         run: sudo LFS=$LFS OUT=/mnt/out ./27/build.sh kernel
