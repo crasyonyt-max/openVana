@@ -1,0 +1,11 @@
+# libpng (BLFS 13.1) — PNG images
+version=1.6.58
+source=https://downloads.sourceforge.net/libpng/libpng-1.6.58.tar.xz
+md5=c6c372a9d7754c66e0b77a8d34987a3b
+depends=""
+description="PNG image library"
+build() {
+    ./configure --prefix=/usr --disable-static
+    make
+    make install
+}

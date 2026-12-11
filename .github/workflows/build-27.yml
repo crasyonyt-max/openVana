@@ -71,12 +71,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: /mnt/repo
-          key: vpm-repo-${{ hashFiles('27/packages/**', '27/lfs/**') }}
+          key: vpm-repo-${{ hashFiles('27/packages/**', '27/lfs/**', '27/desktop/**') }}
           restore-keys: vpm-repo-
 
       - name: Build packages
         run: |
-          sudo LFS=$LFS REPO=/mnt/repo ./27/packages/build-pkg.sh $(grep -v '^#' 27/packages/stage2.list) \
+          sudo LFS=$LFS REPO=/mnt/repo ./27/packages/build-pkg.sh $(grep -hv "^#" 27/packages/stage2.list 27/packages/stage3.list) \
             || echo "PKG_FAILED=1" >> "$GITHUB_ENV"
 
       # saved even when a package failed, so finished packages (LLVM: ~2 h) are never built twice
@@ -85,7 +85,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: /mnt/repo
-          key: vpm-repo-${{ hashFiles('27/packages/**', '27/lfs/**') }}
+          key: vpm-repo-${{ hashFiles('27/packages/**', '27/lfs/**', '27/desktop/**') }}
 
       - name: Check packages
         run: '[ -z "${PKG_FAILED:-}" ] || { echo "a package failed to build"; exit 1; }'

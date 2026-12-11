@@ -1,0 +1,11 @@
+# libdisplay-info (BLFS 13.1) — reads monitor information (EDID)
+version=0.4.0
+source=https://gitlab.freedesktop.org/emersion/libdisplay-info/-/releases/0.4.0/downloads/libdisplay-info-0.4.0.tar.xz
+md5=af9f07493bd5ff560a98b95ea4c5c129
+depends="hwdata"
+description="Monitor EDID and DisplayID library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release
+    ninja -C build
+    ninja -C build install
+}

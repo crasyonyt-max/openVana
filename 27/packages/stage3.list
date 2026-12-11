@@ -1,0 +1,7 @@
+# openVana 27 stage 3: desktop libraries (wlroots, fonts, text drawing) + terminal
+wlroots
+cairo
+pango
+dejavu-fonts
+foot
+vanawm

@@ -1,0 +1,11 @@
+# Pango (BLFS 13.1) — text layout
+version=1.58.2
+source=https://download.gnome.org/sources/pango/1.58/pango-1.58.2.tar.xz
+md5=7b5640fd9adfa24554a88b2b9a6cd3f3
+depends="cairo harfbuzz fribidi fontconfig glib2"
+description="Text layout and rendering library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release --wrap-mode=nofallback -D introspection=disabled
+    ninja -C build
+    ninja -C build install
+}

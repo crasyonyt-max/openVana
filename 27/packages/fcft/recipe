@@ -1,0 +1,12 @@
+# fcft — font loading and glyph rendering for the terminal
+version=3.3.3
+source=https://codeberg.org/dnkl/fcft/archive/3.3.3.tar.gz
+md5=d969cd7aa2c4f4d0c10b8faff68080f5
+depends="tllist pixman fontconfig freetype2 harfbuzz"
+description="Font loading and glyph rasterization library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D docs=disabled -D test-text-shaping=false \
+          -D grapheme-shaping=enabled -D run-shaping=disabled
+    ninja -C build
+    ninja -C build install
+}

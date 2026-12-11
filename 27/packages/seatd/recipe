@@ -1,0 +1,33 @@
+# seatd (BLFS 13.1) — gives the desktop access to the screen and input devices.
+# openVana 27 has no PAM, so logins are not registered with systemd-logind: the seatd daemon
+# (members of group "seat", and root) is used instead; "builtin" lets root work without it.
+version=0.9.3
+release=3
+source=https://github.com/kennylevinsen/seatd/archive/0.9.3/seatd-0.9.3.tar.gz
+md5=c1cc200188d31214b88af015b1f19f7b
+depends=""
+description="Seat management daemon and library (libseat)"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D server=enabled -D libseat-seatd=enabled \
+          -D libseat-builtin=enabled -D libseat-logind=systemd -D man-pages=disabled
+    ninja -C build
+    ninja -C build install
+    cat > /usr/lib/systemd/system/seatd.service <<'UNIT'
+[Unit]
+Description=Seat management daemon
+Documentation=man:seatd(1)
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/seatd -g seat
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+post_install() {
+    getent group seat >/dev/null || groupadd -r seat
+    systemctl enable seatd.service 2>/dev/null || true
+}

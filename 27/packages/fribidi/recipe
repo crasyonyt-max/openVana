@@ -1,0 +1,11 @@
+# FriBidi (BLFS 13.1) — right-to-left text
+version=1.0.16
+source=https://github.com/fribidi/fribidi/releases/download/v1.0.16/fribidi-1.0.16.tar.xz
+md5=333ad150991097a627755b752b87f9ff
+depends=""
+description="Unicode bidirectional text algorithm"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D docs=false -D tests=false
+    ninja -C build
+    ninja -C build install
+}

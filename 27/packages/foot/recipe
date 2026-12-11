@@ -1,0 +1,16 @@
+# foot — fast Wayland terminal (the openVana 27 terminal)
+version=1.28.0
+release=2
+source=https://codeberg.org/dnkl/foot/archive/1.28.0.tar.gz
+md5=cf718d6b2713777ee4ca323f807434dc
+depends="fcft tllist wayland wayland-protocols libxkbcommon pixman fontconfig"
+description="Wayland terminal emulator"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D docs=disabled -D tests=false \
+          -D grapheme-clustering=disabled -D terminfo=enabled
+    ninja -C build
+    ninja -C build install
+    # one "Terminal" entry in the start menu (hide the client/server helpers)
+    rm -f /usr/share/applications/footclient.desktop /usr/share/applications/foot-server.desktop
+    sed -i 's/^Name=Foot$/Name=Terminal/' /usr/share/applications/foot.desktop
+}

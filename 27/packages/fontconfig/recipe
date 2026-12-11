@@ -1,0 +1,11 @@
+# Fontconfig (BLFS 13.1) — finds and configures fonts
+version=2.18.3
+source=https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.3/fontconfig-2.18.3.tar.xz
+md5=ce819e229ca6fb7d1be47a192d6681a3
+depends="freetype2"
+description="Font configuration library"
+build() {
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-docs
+    make
+    make install
+}

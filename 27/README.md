@@ -4,8 +4,10 @@ A complete everyday desktop operating system, built entirely from source:
 **Linux From Scratch** as the base, its own package manager **vpm**, its own kernel
 **VanaKernel 27**, and a desktop written from scratch in a synthwave design.
 
-> **Status: stage 1 of 6 (in development).** The base system is being built.
-> The desktop follows in the next stages.
+> **Status: stage 3 of 6 (in development).** The base system, graphics, sound and the first
+> part of the desktop (window manager, taskbar, start menu, wallpaper) work.
+
+![openVana 27 desktop](docs/desktop.png)
 
 ## Plan
 
@@ -22,9 +24,9 @@ A complete everyday desktop operating system, built entirely from source:
 
 ## Roadmap
 
-1. **Base:** LFS, VanaKernel 27, `vpm`, bootable live ISO (text mode). *In progress.*
-2. **Graphics and sound:** Mesa, Wayland, PipeWire.
-3. **Desktop stage 1:** window manager, taskbar, start menu, wallpaper.
+1. **Base:** LFS, VanaKernel 27, `vpm`, bootable live ISO (text mode). *Done.*
+2. **Graphics and sound:** Mesa, Wayland, PipeWire. *Done (3D and sound tested in a VM).*
+3. **Desktop stage 1:** window manager, taskbar, start menu, wallpaper. *Working, being polished.*
 4. **Desktop stage 2:** quick settings, notifications, lock and login screen.
 5. **Desktop stage 3:** settings app, file explorer, graphical installer.
 6. **Apps:** Vana Browser, Wine.
@@ -70,3 +72,18 @@ is checked against the SHA-256 checksum in the package index before it is instal
 `vpm-pack` builds packages, and `vpm-index` writes the index.
 
 Licensed under the GNU GPL v3; every package keeps its own license.
+
+## Desktop (vanawm)
+
+The openVana 27 desktop is its own Wayland compositor, `vanawm` (`desktop/vanawm`, C, wlroots + Cairo).
+It starts automatically after login on the first console (boot with `openvana.console` to stay in text mode).
+
+| Keys | Action |
+|---|---|
+| Super | Start menu |
+| Super+Enter | Terminal |
+| Super+Q, Alt+F4 | Close window |
+| Super+Up / Super+Down | Maximise / minimise |
+| Alt+Tab | Next window |
+| Ctrl+Alt+F1…F6 | Switch console |
+| Ctrl+Alt+Backspace | Log out |

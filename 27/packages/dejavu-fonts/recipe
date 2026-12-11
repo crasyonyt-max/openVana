@@ -1,0 +1,12 @@
+# DejaVu fonts — the default system font (sans, serif, mono)
+version=2.37
+source=https://downloads.sourceforge.net/dejavu/dejavu-fonts-ttf-2.37.tar.bz2
+md5=d0efec10b9f110a32e9b8f796e21782c
+depends="fontconfig"
+description="DejaVu TrueType fonts"
+build() {
+    install -dm755 /usr/share/fonts/dejavu
+    install -m644 ttf/*.ttf /usr/share/fonts/dejavu/
+    install -m644 fontconfig/*.conf /usr/share/fontconfig/conf.avail/
+    for c in fontconfig/*.conf; do ln -sf ../../../usr/share/fontconfig/conf.avail/${c##*/} /etc/fonts/conf.d/; done
+}

@@ -1,0 +1,11 @@
+# Pixman (BLFS 13.1) — fast pixel operations
+version=0.46.4
+source=https://www.cairographics.org/releases/pixman-0.46.4.tar.gz
+md5=c08173c8e1d2cc79428d931c13ffda59
+depends=""
+description="Low-level pixel manipulation library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D tests=disabled -D demos=disabled
+    ninja -C build
+    ninja -C build install
+}

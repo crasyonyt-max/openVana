@@ -1,0 +1,11 @@
+# Cairo (BLFS 13.1) — 2D drawing (used for the openVana 27 shell: taskbar, menus, window frames)
+version=1.18.4
+source=https://www.cairographics.org/releases/cairo-1.18.4.tar.xz
+md5=db575fb41bbda127e0147e401f36f8ac
+depends="pixman libpng fontconfig freetype2 glib2"
+description="2D vector graphics library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D xlib=disabled -D xcb=disabled -D tests=disabled
+    ninja -C build
+    ninja -C build install
+}

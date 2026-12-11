@@ -55,9 +55,20 @@ cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'A'
 ExecStart=
 ExecStart=-/sbin/agetty --noclear --autologin root %I $TERM
 A
+# ---- login shell: /etc/profile runs the scripts in /etc/profile.d (e.g. the desktop start) ----
+cat > /etc/profile <<'P'
+# /etc/profile — openVana 27
+export PATH=/usr/local/bin:/usr/bin:/usr/sbin
+[ "$EUID" = 0 ] || PATH=/usr/local/bin:/usr/bin
+export LANG=${LANG:-C.UTF-8}
+export PS1='\[\e[1;35m\]\u@\h\[\e[0m\]:\[\e[1;36m\]\w\[\e[0m\]\$ '
+for f in /etc/profile.d/*.sh; do [ -r "$f" ] && . "$f"; done
+unset f
+P
+
 cat > /etc/motd <<'M'
 
-  openVana 27 (stage 1 preview: base system)
+  openVana 27 (preview: desktop in development)
   Package manager:  vpm update | vpm search NAME | vpm install NAME
 
 M

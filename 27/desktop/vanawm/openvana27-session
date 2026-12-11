@@ -1,0 +1,27 @@
+#!/bin/bash
+# Start the openVana 27 desktop (vanawm). Keyboard layout follows the console keymap (/etc/vconsole.conf).
+if [ -z "$XKB_DEFAULT_LAYOUT" ] && [ -r /etc/vconsole.conf ]; then
+    km=$(sed -n 's/^KEYMAP=//p' /etc/vconsole.conf | tr -d '"')
+    [ -n "$km" ] && export XKB_DEFAULT_LAYOUT=${km%%-*}
+fi
+# runtime dir: normally made by systemd-logind; openVana 27 has no PAM, so create it here
+if [ -z "$XDG_RUNTIME_DIR" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then
+    XDG_RUNTIME_DIR=/run/user/$(id -u)
+    mkdir -p -m 700 "$XDG_RUNTIME_DIR" 2>/dev/null || { XDG_RUNTIME_DIR=/tmp/runtime-$(id -u); mkdir -p -m 700 "$XDG_RUNTIME_DIR"; }
+fi
+export XDG_RUNTIME_DIR
+# virtual graphics without 3D (VMs, plain framebuffers): draw with the CPU renderer, it is faster there
+if [ -z "$WLR_RENDERER" ]; then
+    hw=0
+    for d in /sys/class/drm/card[0-9]*/device/driver; do
+        case "$(basename "$(readlink -f "$d")")" in
+            virtio_gpu|virtio-pci|bochs-drm|bochs|cirrus|cirrus-qemu|qxl|vmwgfx|simple-framebuffer|simpledrm|efi-framebuffer) ;;
+            *) hw=1 ;;
+        esac
+    done
+    [ $hw = 0 ] && export WLR_RENDERER=pixman
+fi
+export XDG_CONFIG_DIRS=/etc/xdg/openvana:/etc/xdg   # openVana 27 defaults (terminal colours, ...)
+export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
+mkdir -p "$HOME/.local/state"
+exec vanawm "$@" > "$HOME/.local/state/vanawm.log" 2>&1
