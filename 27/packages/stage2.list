@@ -14,3 +14,5 @@ lua
 pipewire
 wireplumber
 mesa
+alsa-utils
+kmscube

@@ -1,0 +1,11 @@
+# ALSA Utilities (BLFS 13.1) — aplay, amixer, alsamixer, speaker-test, alsactl
+version=1.2.16
+source=https://www.alsa-project.org/files/pub/utils/alsa-utils-1.2.16.tar.bz2
+md5=570a1627d47b70ad683ef9f2429ddfca
+depends="alsa-lib"
+description="ALSA sound tools (aplay, amixer, alsamixer, speaker-test)"
+build() {
+    ./configure --disable-alsaconf --disable-bat --disable-xmlto --with-curses=ncursesw
+    make
+    make install
+}

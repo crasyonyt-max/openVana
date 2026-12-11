@@ -1,0 +1,11 @@
+# kmscube — spinning 3D cube drawn straight on the screen (DRM/KMS + GBM + EGL); graphics test
+version=0.0.1.git20251024
+source=https://gitlab.freedesktop.org/mesa/kmscube/-/archive/f60e50e887d3c49e91ac9b06d8199b36152632fa/kmscube-f60e50e887d3c49e91ac9b06d8199b36152632fa.tar.gz
+md5=1a3d779e1b913b6670c36346045e100f
+depends="mesa libdrm"
+description="Spinning 3D cube on the console (graphics test)"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D gstreamer=disabled
+    ninja -C build
+    ninja -C build install
+}
