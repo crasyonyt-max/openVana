@@ -6,7 +6,7 @@ depends=""
 description="Ruby interpreter"
 build() {
     ./configure --prefix=/usr --disable-rpath --enable-shared --without-valgrind --without-baseruby \
-                --disable-install-doc --disable-install-rdoc
+                --disable-install-doc --disable-install-rdoc --with-out-ext=openssl
     make
     make install
 }

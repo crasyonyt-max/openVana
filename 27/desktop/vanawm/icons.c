@@ -24,7 +24,7 @@ static int builtin_for(const char *name) {
         { "foot", IC_TERMINAL }, { "terminal", IC_TERMINAL }, { "utilities-terminal", IC_TERMINAL },
         { "org.codeberg.dnkl.foot", IC_TERMINAL },
         { "gvim", IC_EDITOR }, { "vim", IC_EDITOR }, { "text-editor", IC_EDITOR },
-        { "accessories-text-editor", IC_EDITOR },
+        { "accessories-text-editor", IC_EDITOR }, { "vana-notepad", IC_EDITOR },
         { "system-file-manager", IC_FILES }, { "vana-files", IC_FILES }, { "folder", IC_FILES },
         { "preferences-system", IC_SETTINGS }, { "vana-settings", IC_SETTINGS },
         { "vana-27", IC_VANA }, { "openvana", IC_VANA }, { "vana-installer", IC_VANA },
@@ -176,7 +176,9 @@ static cairo_surface_t *load_png(const char *name) {
 
 static void draw_letter(cairo_t *cr, const char *label, double s) {
     tile(cr, s);
-    char ini[2] = { label && *label ? label[0] : '?', 0 };
+    char ini[2] = { '?', 0 };                 /* first ASCII letter or digit (cairo needs valid UTF-8) */
+    for (const char *p = label; p && *p; p++)
+        if ((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9')) { ini[0] = *p; break; }
     if (ini[0] >= 'a' && ini[0] <= 'z') ini[0] -= 32;
     cairo_select_font_face(cr, "DejaVu Sans", CAIRO_FONT_SLANT_OBLIQUE, CAIRO_FONT_WEIGHT_BOLD);
     cairo_set_font_size(cr, s * 0.52);

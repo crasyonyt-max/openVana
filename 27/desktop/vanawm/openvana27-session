@@ -25,6 +25,8 @@ if [ -z "$WLR_RENDERER" ]; then
 fi
 export XDG_CONFIG_DIRS=/etc/xdg/openvana:/etc/xdg   # openVana 27 defaults (terminal colours, ...)
 export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
+# Wine: no download questions for Mono/Gecko (not packaged yet) and no debug output
+export WINEDLLOVERRIDES="mscoree,mshtml=" WINEDEBUG=-all
 mkdir -p "$HOME/.local/state"
 # a session D-Bus (for notifications and apps); without PAM/logind there is none yet
 if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null; then

@@ -178,7 +178,7 @@ static void open_entry(struct entry *e) {
             F.dlg = D_INFO;
             snprintf(F.dlg_msg, sizeof F.dlg_msg,
                      "\"%s\" is a Windows program. Windows programs open with Wine, which is not installed yet "
-                     "(it comes with the next openVana 27 update: vpm install wine).", e->name);
+                     "(install it in a terminal with: vpm install wine).", e->name);
         }
         return;
     }
