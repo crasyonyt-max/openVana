@@ -9,9 +9,13 @@
 #include <string.h>
 #include <strings.h>
 #include <unistd.h>
-#include "vanawm.h"
+#include <stdbool.h>
+#include <cairo.h>
 
 #include "gfx.h"
+
+void draw_27(cairo_t *cr, double cx, double cy, double size);
+void draw_icon(cairo_t *cr, const char *icon, const char *label, double x, double y, double size);
 
 enum { IC_NONE, IC_TERMINAL, IC_EDITOR, IC_FILES, IC_SETTINGS, IC_BROWSER, IC_VANA };
 
@@ -23,7 +27,7 @@ static int builtin_for(const char *name) {
         { "accessories-text-editor", IC_EDITOR },
         { "system-file-manager", IC_FILES }, { "vana-files", IC_FILES }, { "folder", IC_FILES },
         { "preferences-system", IC_SETTINGS }, { "vana-settings", IC_SETTINGS },
-        { "vana-27", IC_VANA }, { "openvana", IC_VANA },
+        { "vana-27", IC_VANA }, { "openvana", IC_VANA }, { "vana-installer", IC_VANA },
         { "web-browser", IC_BROWSER }, { "vana-browser", IC_BROWSER },
     };
     for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)

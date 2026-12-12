@@ -1,0 +1,11 @@
+# vana-apps — the openVana 27 apps: Files, Settings, Installer (own code: desktop/apps, toolkit vanaui)
+version=27.0.1
+source=local:desktop
+depends="vanawm dosfstools sudo"
+description="openVana 27 apps: Files (file explorer), Settings, Installer"
+build() {
+    cd apps
+    meson setup build --prefix=/usr --sysconfdir=/etc --buildtype=release
+    ninja -C build
+    ninja -C build install
+}

@@ -1,0 +1,161 @@
+#!/bin/bash
+# openVana 27 installer back end: installs the running live system onto a whole disk.
+# Called by the installer app (vana-installer); can also be used by hand:
+#   VI_DISK=/dev/sda VI_USER=adam VI_FULLNAME="Adam" VI_HOST=openvana VI_TZ=Europe/Berlin \
+#   VI_KEYMAP=de-latin1 VI_XKB=de vana-install <<< "password"
+# The disk is ERASED. Progress lines: "P <percent> <text>", errors: "E <text>".
+set -uo pipefail
+export LC_ALL=C
+
+fail() { echo "E $*"; cleanup; exit 1; }
+step() { echo "P $1 $2"; }
+T=/run/vana-target
+SRC=/run/vana-source
+MED=/run/vana-medium                    # the boot medium (USB stick / DVD), mounted again read-only
+cleanup() {
+    sync
+    for m in "$T/boot/efi" "$T/dev" "$T/proc" "$T/sys" "$T/run" "$T"; do mountpoint -q "$m" && umount -l "$m"; done
+    mountpoint -q "$SRC" && umount -l "$SRC"
+    mountpoint -q "$MED" && umount -l "$MED"
+}
+
+[ "$(id -u)" = 0 ] || fail "The installer needs administrator rights."
+[ -b "${VI_DISK:-}" ] || fail "No disk chosen."
+[ -n "${VI_USER:-}" ] || fail "No user name."
+IFS= read -r PASSWORD || true
+[ -n "$PASSWORD" ] || fail "No password."
+VI_HOST=${VI_HOST:-openvana}
+VI_TZ=${VI_TZ:-UTC}
+VI_KEYMAP=${VI_KEYMAP:-us}
+VI_XKB=${VI_XKB:-us}
+VI_FULLNAME=${VI_FULLNAME:-$VI_USER}
+DISK=$VI_DISK
+
+# the boot medium: labelled OPENVANA27 (the live system's own mount of it is hidden under /run)
+bootdev=$(blkid -L OPENVANA27 2>/dev/null || true)
+# never install onto the medium we booted from
+if [ -n "$bootdev" ]; then
+    bootdisk=/dev/$(lsblk -no PKNAME "$bootdev" 2>/dev/null | head -1)
+    [ "$bootdisk" = "$DISK" ] || [ "$bootdev" = "$DISK" ] && fail "That is the disk openVana is running from."
+fi
+
+if [ -d /sys/firmware/efi ]; then UEFI=1; else UEFI=0; fi
+case "$DISK" in *[0-9]) PART=${DISK}p ;; *) PART=$DISK ;; esac
+
+step 2 "Preparing the disk"
+cleanup
+for p in $(lsblk -lnpo NAME "$DISK" | tail -n +2); do umount -q "$p" 2>/dev/null; swapoff "$p" 2>/dev/null; done
+wipefs -aq "$DISK" || fail "Could not erase $DISK (is it in use?)"
+
+step 5 "Creating partitions"
+if [ $UEFI = 1 ]; then
+    printf 'label: gpt\nsize=512MiB, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="EFI"\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="openVana"\n' \
+        | sfdisk -q "$DISK" || fail "Could not partition $DISK"
+else
+    printf 'label: gpt\nsize=1MiB, type=21686148-6449-6E6F-744E-656564454649, name="BIOS"\ntype=4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709, name="openVana"\n' \
+        | sfdisk -q "$DISK" || fail "Could not partition $DISK"
+fi
+udevadm settle 2>/dev/null; sleep 1; partx -u "$DISK" 2>/dev/null; udevadm settle 2>/dev/null
+P1=${PART}1; P2=${PART}2
+for i in $(seq 1 20); do [ -b "$P2" ] && break; sleep 0.5; done
+[ -b "$P2" ] || fail "The new partitions did not appear."
+
+step 8 "Formatting"
+mkfs.ext4 -qF -L openVana "$P2" || fail "Could not format $P2"
+if [ $UEFI = 1 ]; then mkfs.vfat -F 32 -n EFI "$P1" >/dev/null || fail "Could not format $P1"; fi
+
+step 10 "Copying openVana 27"
+mkdir -p "$T" "$SRC" "$MED"
+mount "$P2" "$T" || fail "Could not mount $P2"
+[ -n "$bootdev" ] && mount -o ro "$bootdev" "$MED" 2>/dev/null
+if [ -f "$MED/live/rootfs.sqfs" ]; then
+    mount -o ro,loop "$MED/live/rootfs.sqfs" "$SRC" || fail "Could not open the system image"
+else                                    # not started from the live medium (testing): copy the running root
+    mount --bind / "$SRC" || fail "Could not read the system"
+fi
+step 10 "Measuring the system"
+total=$(du -sxm "$SRC" 2>/dev/null | cut -f1)
+[ "${total:-0}" -gt 0 ] || total=4000
+cp -a "$SRC/." "$T/" &
+cpid=$!
+while kill -0 $cpid 2>/dev/null; do
+    used=$(df -B1M --output=used "$T" | tail -1 | tr -d ' ')
+    pct=$(( 10 + 70 * used / total )); [ $pct -gt 80 ] && pct=80
+    step $pct "Copying openVana 27 ($used of $total MB)"
+    sleep 2
+done
+wait $cpid || fail "Copying failed (disk full or damaged?)"
+umount "$SRC"
+
+step 82 "Installing the kernel"
+mkdir -p "$T/boot"
+if [ -f "$MED/boot/vmlinuz" ]; then cp "$MED/boot/vmlinuz" "$T/boot/vmlinuz"
+elif [ -f /boot/vmlinuz ]; then cp /boot/vmlinuz "$T/boot/vmlinuz"
+else fail "Kernel not found on the boot medium."; fi
+
+step 85 "Setting up the system"
+ROOTUUID=$(blkid -s UUID -o value "$P2")
+ROOTPART=$(blkid -s PARTUUID -o value "$P2")
+{
+    echo "# openVana 27 — file systems mounted at boot"
+    echo "UUID=$ROOTUUID  /  ext4  defaults  1 1"
+    if [ $UEFI = 1 ]; then echo "UUID=$(blkid -s UUID -o value "$P1")  /boot/efi  vfat  umask=0077  0 2"; fi
+} > "$T/etc/fstab"
+echo "$VI_HOST" > "$T/etc/hostname"
+ln -sfn "/usr/share/zoneinfo/$VI_TZ" "$T/etc/localtime"
+printf 'KEYMAP=%s\nXKBLAYOUT=%s\n' "$VI_KEYMAP" "$VI_XKB" > "$T/etc/vconsole.conf"
+: > "$T/etc/machine-id"                 # new id on first boot
+rm -f "$T/var/lib/systemd/random-seed"
+
+for d in dev proc sys run; do mount --rbind /$d "$T/$d"; done
+groups=audio,video,input,seat
+grep -q '^wheel:' "$T/etc/group" && groups=wheel,$groups
+chroot "$T" useradd -m -G "$groups" -c "$VI_FULLNAME" -s /bin/bash "$VI_USER" || fail "Could not create the account $VI_USER"
+printf '%s:%s\n' "$VI_USER" "$PASSWORD" | chroot "$T" chpasswd || fail "Could not set the password"
+chroot "$T" passwd -l root >/dev/null 2>&1 || true      # administrator tasks: sudo (wheel group)
+unset PASSWORD
+
+# start the desktop for this person after boot; it opens on the lock screen = the login screen
+mkdir -p "$T/etc/systemd/system/getty@tty1.service.d" "$T/etc/openvana"
+cat > "$T/etc/systemd/system/getty@tty1.service.d/autologin.conf" <<EOF
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --noclear --autologin $VI_USER %I \$TERM
+EOF
+touch "$T/etc/openvana/login-lock"
+sed -i 's/(preview: desktop in development)/(installed)/' "$T/etc/motd" 2>/dev/null
+rm -f "$T/usr/share/applications/vana-installer.desktop"
+
+step 90 "Installing the boot loader"
+if [ $UEFI = 1 ]; then
+    mkdir -p "$T/boot/efi"
+    mount "$P1" "$T/boot/efi" || fail "Could not mount the EFI partition"
+    chroot "$T" grub-install --target=x86_64-efi --efi-directory=/boot/efi --boot-directory=/boot \
+        --bootloader-id=openVana --removable --no-nvram >/dev/null 2>&1 || fail "Could not install the boot loader (UEFI)"
+    # also register a normal boot entry when the firmware allows it
+    chroot "$T" grub-install --target=x86_64-efi --efi-directory=/boot/efi --boot-directory=/boot \
+        --bootloader-id=openVana >/dev/null 2>&1 || true
+else
+    chroot "$T" grub-install --target=i386-pc --boot-directory=/boot "$DISK" >/dev/null 2>&1 \
+        || fail "Could not install the boot loader (BIOS)"
+fi
+cat > "$T/boot/grub/grub.cfg" <<EOF
+# openVana 27 boot menu (written by the installer)
+set timeout=3
+set default=0
+insmod part_gpt
+insmod ext2
+insmod all_video
+search --no-floppy --fs-uuid --set=root $ROOTUUID
+menuentry "openVana 27" {
+    linux /boot/vmlinuz root=PARTUUID=$ROOTPART rw quiet
+}
+menuentry "openVana 27 (text console)" {
+    linux /boot/vmlinuz root=PARTUUID=$ROOTPART rw openvana.console
+}
+EOF
+
+step 98 "Finishing"
+cleanup
+step 100 "openVana 27 is installed"
+exit 0

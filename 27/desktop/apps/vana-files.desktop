@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Comment=Browse your files and drives
+Exec=vana-files %U
+Icon=system-file-manager
+Categories=System;FileManager;
+MimeType=inode/directory;

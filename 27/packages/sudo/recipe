@@ -1,0 +1,15 @@
+# sudo (BLFS 13.1) — run commands as administrator; members of the wheel group may use it
+version=1.9.17p2
+source=https://www.sudo.ws/dist/sudo-1.9.17p2.tar.gz
+md5=dcbf46f739ae06b076e1a11cbb271a10
+depends=""
+description="Run programs with administrator rights (wheel group)"
+build() {
+    ./configure --prefix=/usr --libexecdir=/usr/lib --with-secure-path --with-env-editor \
+        --docdir=/usr/share/doc/sudo-1.9.17p2 --with-passprompt="[sudo] password for %p: " --without-pam --disable-openssl
+    make
+    make install
+    install -d -m 750 /etc/sudoers.d
+    echo "%wheel ALL=(ALL:ALL) ALL" > /etc/sudoers.d/00-wheel
+    chmod 440 /etc/sudoers.d/00-wheel
+}

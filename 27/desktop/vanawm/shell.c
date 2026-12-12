@@ -845,6 +845,7 @@ void shell_init(struct vw_server *s) {
     s->layer_lock = wlr_scene_tree_create(&s->scene->tree);
     volume_read(s);
     bus_init(s);
+    if (access("/etc/openvana/login-lock", F_OK) == 0) lock_screen(s);   /* installed system: log in here */
     s->startup_timer = wl_event_loop_add_timer(wl_display_get_event_loop(s->display), startup_done, s);
     wl_event_source_timer_update(s->startup_timer, 1200);
 }

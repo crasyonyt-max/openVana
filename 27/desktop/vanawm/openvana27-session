@@ -1,8 +1,10 @@
 #!/bin/bash
 # Start the openVana 27 desktop (vanawm). Keyboard layout follows the console keymap (/etc/vconsole.conf).
 if [ -z "$XKB_DEFAULT_LAYOUT" ] && [ -r /etc/vconsole.conf ]; then
+    xl=$(sed -n 's/^XKBLAYOUT=//p' /etc/vconsole.conf | tr -d '"')
     km=$(sed -n 's/^KEYMAP=//p' /etc/vconsole.conf | tr -d '"')
-    [ -n "$km" ] && export XKB_DEFAULT_LAYOUT=${km%%-*}
+    if [ -n "$xl" ]; then export XKB_DEFAULT_LAYOUT=$xl
+    elif [ -n "$km" ]; then export XKB_DEFAULT_LAYOUT=${km%%-*}; fi
 fi
 # runtime dir: normally made by systemd-logind; openVana 27 has no PAM, so create it here
 if [ -z "$XDG_RUNTIME_DIR" ] || [ ! -d "$XDG_RUNTIME_DIR" ]; then

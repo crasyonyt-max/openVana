@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install openVana 27
+Comment=Put openVana 27 on this computer's disk
+Exec=vana-installer
+Icon=vana-27
+Categories=System;

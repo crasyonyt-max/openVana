@@ -1,0 +1,11 @@
+# dosfstools (BLFS 13.1) — FAT tools (mkfs.vfat for the UEFI boot partition, used by the installer)
+version=4.2
+source=https://github.com/dosfstools/dosfstools/releases/download/v4.2/dosfstools-4.2.tar.gz
+md5=49c8e457327dc61efab5b115a27b087a
+depends=""
+description="Create and check FAT file systems (mkfs.vfat, fsck.vfat)"
+build() {
+    ./configure --prefix=/usr --enable-compat-symlinks --mandir=/usr/share/man --docdir=/usr/share/doc/dosfstools-4.2
+    make
+    make install
+}

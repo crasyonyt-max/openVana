@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=Sound, keyboard, time, network, people and updates
+Exec=vana-settings
+Icon=preferences-system
+Categories=Settings;System;

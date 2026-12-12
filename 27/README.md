@@ -4,8 +4,9 @@ A complete everyday desktop operating system, built entirely from source:
 **Linux From Scratch** as the base, its own package manager **vpm**, its own kernel
 **VanaKernel 27**, and a desktop written from scratch in a synthwave design.
 
-> **Status: stage 3 of 6 (in development).** The base system, graphics, sound and the first
-> part of the desktop (window manager, taskbar, start menu, wallpaper) work.
+> **Status: stage 5 of 6 (in development).** The base system, graphics, sound, the desktop
+> (window manager, taskbar, start menu, quick settings, notifications, lock screen, boot animation)
+> and the apps Files, Settings and the graphical installer work. Next: Vana Browser and Wine.
 
 ![openVana 27 desktop](docs/desktop.png)
 
@@ -26,9 +27,13 @@ A complete everyday desktop operating system, built entirely from source:
 
 1. **Base:** LFS, VanaKernel 27, `vpm`, bootable live ISO (text mode). *Done.*
 2. **Graphics and sound:** Mesa, Wayland, PipeWire. *Done (3D and sound tested in a VM).*
-3. **Desktop stage 1:** window manager, taskbar, start menu, wallpaper. *Working, being polished.*
-4. **Desktop stage 2:** quick settings, notifications, lock and login screen.
-5. **Desktop stage 3:** settings app, file explorer, graphical installer.
+3. **Desktop stage 1:** window manager, taskbar, start menu, wallpaper. *Done.*
+4. **Desktop stage 2:** quick settings, notifications, lock and login screen, boot animation. *Done.*
+5. **Desktop stage 3:** settings app, file explorer, graphical installer. *Done (install tested in a VM).*
+
+   ![Files](docs/files.png)
+   ![Settings](docs/settings.png)
+   ![Installer](docs/installer.png)
 6. **Apps:** Vana Browser, Wine.
 
 ## How the base is built
