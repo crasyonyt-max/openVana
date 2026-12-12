@@ -56,11 +56,11 @@ static const char *START_HTML =
     "<!doctype html><html><head><meta charset=utf-8><title>New tab</title><style>"
     "html,body{margin:0;height:100%;background:#0B0420;color:#EDEBFF;font-family:'DejaVu Sans',sans-serif;overflow:hidden}"
     ".sky{position:absolute;inset:0;background:linear-gradient(#0B0420 0%,#2a0b52 55%,#FF2BD6 62%,#0B0420 62.3%)}"
-    ".grid{position:absolute;left:-50%;right:-50%;bottom:0;height:38%;transform:perspective(300px) rotateX(60deg);transform-origin:top;"
-    "background-image:linear-gradient(#3FD7FF 1px,transparent 1px),linear-gradient(90deg,#FF2BD6 1px,transparent 1px);background-size:60px 40px;opacity:.55}"
-    ".sun{position:absolute;left:50%;top:33%;width:260px;height:260px;margin-left:-130px;border-radius:50%;"
+    ".grid{position:absolute;left:0;right:0;bottom:0;height:38%;"
+    "background-image:linear-gradient(#3FD7FF 1px,transparent 1px),linear-gradient(90deg,#FF2BD6 1px,transparent 1px);background-size:60px 30px;opacity:.35}"
+    ".sun{position:absolute;left:50%;bottom:38%;width:220px;height:110px;margin-left:-110px;border-radius:110px 110px 0 0;"
     "background:linear-gradient(#FFD23F,#FF2BD6 70%);-webkit-mask:repeating-linear-gradient(#000 0 14px,transparent 14px 20px);opacity:.85}"
-    ".c{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;padding-top:12vh}"
+    ".c{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;padding-top:7vh}"
     "h1{font-size:64px;font-style:italic;margin:0;letter-spacing:2px;text-shadow:0 0 18px #FF2BD6}"
     "h1 b{background:repeating-linear-gradient(#FF2BD6 0 6px,#8A3BFF 6px 9px,#3FD7FF 9px 12px);-webkit-background-clip:text;color:transparent}"
     "form{margin-top:28px;display:flex}"
@@ -71,7 +71,7 @@ static const char *START_HTML =
     "clip-path:polygon(12px 0,100% 0,calc(100% - 12px) 100%,0 100%);cursor:pointer}"
     ".tiles{display:flex;gap:14px;margin-top:34px;flex-wrap:wrap;justify-content:center}"
     ".tiles a{display:block;width:120px;padding:14px 0;text-align:center;color:#EDEBFF;text-decoration:none;font-weight:bold;"
-    "background:rgba(26,11,61,.85);border:1px solid #8A3BFF;transform:skewX(-12deg)}"
+    "background:#1a0b3d;border:1px solid #8A3BFF;transform:skewX(-12deg)}"
     ".tiles a:hover{border-color:#3FD7FF;background:rgba(61,23,133,.9)}"
     ".tiles span{display:inline-block;transform:skewX(12deg)}"
     "</style></head><body><div class=sky></div><div class=sun></div><div class=grid></div><div class=c>"
@@ -481,6 +481,9 @@ static void activate(GtkApplication *app, gpointer data) {
 }
 
 int main(int argc, char **argv) {
+    /* GPU compositing leaves pages blank where Mesa has no driver (VMs, many cards):
+       off unless VANA_BROWSER_GPU=1 */
+    if (g_strcmp0(g_getenv("VANA_BROWSER_GPU"), "1") != 0) g_setenv("WEBKIT_DISABLE_COMPOSITING_MODE", "1", FALSE);
     GtkApplication *app = gtk_application_new("org.openvana.Browser", G_APPLICATION_NON_UNIQUE);
     char **uris = argc > 1 ? argv + 1 : NULL;
     g_signal_connect(app, "activate", G_CALLBACK(activate), uris);

@@ -4,9 +4,10 @@ A complete everyday desktop operating system, built entirely from source:
 **Linux From Scratch** as the base, its own package manager **vpm**, its own kernel
 **VanaKernel 27**, and a desktop written from scratch in a synthwave design.
 
-> **Status: stage 5 of 6 (in development).** The base system, graphics, sound, the desktop
+> **Status: all 6 stages done (preview).** The base system, graphics, sound, the desktop
 > (window manager, taskbar, start menu, quick settings, notifications, lock screen, boot animation)
-> and the apps Files, Settings and the graphical installer work. Next: Vana Browser and Wine.
+> and the apps Files, Settings, Notepad, Vana Browser, Wine and the graphical installer work.
+> Next: the final `27` release.
 
 ![openVana 27 desktop](docs/desktop.png)
 
@@ -34,7 +35,14 @@ A complete everyday desktop operating system, built entirely from source:
    ![Files](docs/files.png)
    ![Settings](docs/settings.png)
    ![Installer](docs/installer.png)
-6. **Apps:** Vana Browser, Wine.
+6. **Apps:** Vana Browser, Notepad, Wine. *Done (tested in a VM).*
+
+   ![Vana Browser](docs/browser.png)
+   ![Notepad](docs/notepad.png)
+   ![Wine](docs/wine.png)
+
+   Not included yet: video and audio in the browser (no GStreamer), and Wine Mono/Gecko
+   (.NET programs and Wine's built-in HTML engine).
 
 ## How the base is built
 
