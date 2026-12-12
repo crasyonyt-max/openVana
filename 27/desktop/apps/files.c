@@ -183,7 +183,7 @@ static void open_entry(struct entry *e) {
         return;
     }
     if (e->kind == K_TEXT || e->kind == K_SCRIPT) {
-        const char *const a[] = { "notepad", p, NULL };
+        const char *const a[] = { "vana-notepad", p, NULL };
         run_bg(a);
         return;
     }

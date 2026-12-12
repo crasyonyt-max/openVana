@@ -1,0 +1,2 @@
+# openVana 27 stage 4: apps — Wine, Vana Browser (WebKitGTK) and what they need
+lld wine ca-certificates webkitgtk vana-browser

@@ -76,7 +76,7 @@ jobs:
 
       - name: Build packages
         run: |
-          sudo LFS=$LFS REPO=/mnt/repo ./27/packages/build-pkg.sh $(grep -hv "^#" 27/packages/stage2.list 27/packages/stage3.list) \
+          sudo LFS=$LFS REPO=/mnt/repo ./27/packages/build-pkg.sh $(grep -hv "^#" 27/packages/stage2.list 27/packages/stage3.list 27/packages/stage4.list) \
             || echo "PKG_FAILED=1" >> "$GITHUB_ENV"
 
       # saved even when a package failed, so finished packages (LLVM: ~2 h) are never built twice

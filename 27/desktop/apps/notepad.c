@@ -751,7 +751,7 @@ int main(int argc, char **argv) {
         load_file(p);
     }
     if (getenv("NOTEPAD_DEMO_SELECT")) { E.sel = true; E.al = 2; E.ac = 4; E.cl = 4; E.cc = 9; }
-    vui *u = vui_create("notepad", "Notepad", 900, 620);
+    vui *u = vui_create("vana-notepad", "Notepad", 900, 620);
     vui_on_close(u, on_close);
     title(u);
     vui_run(u, draw, NULL);
