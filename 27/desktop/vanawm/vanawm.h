@@ -62,7 +62,7 @@ struct vw_output {
     struct wl_listener frame, request_state, destroy;
 };
 
-struct vw_app { char name[64]; char exec[256]; };
+struct vw_app { char name[64]; char exec[256]; char icon[96]; };
 
 struct vw_menu {
     bool open;
@@ -115,6 +115,7 @@ void draw_27(cairo_t *cr, double cx, double cy, double size);
 void draw_wallpaper(cairo_t *cr, int w, int h);
 void draw_taskbar(cairo_t *cr, struct vw_output *o, struct vw_server *s);
 void draw_menu(cairo_t *cr, struct vw_menu *m);
+void draw_icon(cairo_t *cr, const char *icon, const char *label, double x, double y, double size);
 void draw_frame(cairo_t *cr, int fw, int fh, const char *title, bool active, int hover_btn);
 
 #endif

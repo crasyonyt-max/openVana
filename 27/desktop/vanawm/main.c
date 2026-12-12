@@ -491,7 +491,7 @@ static void load_apps(struct vw_menu *m) {
         snprintf(path, sizeof path, "/usr/share/applications/%s", e->d_name);
         FILE *f = fopen(path, "r");
         if (!f) continue;
-        char line[512], name[64] = "", exec[256] = "", tryexec[128] = "";
+        char line[512], name[64] = "", exec[256] = "", tryexec[128] = "", icon[96] = "";
         bool in_entry = false, hidden = false, app = false, term = false;
         while (fgets(line, sizeof line, f)) {
             line[strcspn(line, "\r\n")] = 0;
@@ -502,6 +502,7 @@ static void load_apps(struct vw_menu *m) {
             else if (!strcmp(line, "NoDisplay=true") || !strcmp(line, "Hidden=true")) hidden = true;
             else if (!strcmp(line, "Type=Application")) app = true;
             else if (!strcmp(line, "Terminal=true")) term = true;
+            else if (!strncmp(line, "Icon=", 5)) snprintf(icon, sizeof icon, "%s", line + 5);
             else if (!strncmp(line, "TryExec=", 8)) snprintf(tryexec, sizeof tryexec, "%s", line + 8);
         }
         fclose(f);
@@ -510,6 +511,7 @@ static void load_apps(struct vw_menu *m) {
         while ((p = strchr(exec, '%'))) memmove(p, p[1] ? p + 2 : p + 1, strlen(p) - 1);
         struct vw_app *a = &m->apps[m->napps++];
         snprintf(a->name, sizeof a->name, "%s", name);
+        snprintf(a->icon, sizeof a->icon, "%s", icon);
         if (term) snprintf(a->exec, sizeof a->exec, TERMINAL " -e %s", exec);   /* console apps open in the terminal */
         else snprintf(a->exec, sizeof a->exec, "%s", exec);
     }

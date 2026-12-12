@@ -262,7 +262,8 @@ void draw_taskbar(cairo_t *cr, struct vw_output *o, struct vw_server *s) {
             cairo_fill(cr);
         }
         const char *t = v->xdg->title && *v->xdg->title ? v->xdg->title : (v->xdg->app_id ? v->xdg->app_id : "Window");
-        text(cr, t, "DejaVu Sans 11px", x + 16, h / 2.0, bw - 34, 1, 1, 1, v->minimized ? 0.45 : 0.95, 0);
+        draw_icon(cr, v->xdg->app_id, t, x + 14, (h - 24) / 2.0, 24);
+        text(cr, t, "DejaVu Sans 11px", x + 44, h / 2.0, bw - 62, 1, 1, 1, v->minimized ? 0.45 : 0.95, 0);
         o->task[o->ntask].box = (struct wlr_box){ (int)x, 0, bw - 6, h };
         o->task[o->ntask].view = v;
         o->ntask++;
@@ -333,17 +334,7 @@ void draw_menu(cairo_t *cr, struct vw_menu *m) {
             cairo_rectangle(cr, 14, y + 8, 3, MENU_ROW - 16);
             cairo_fill(cr);
         }
-        /* app badge: slanted tile with the first letter */
-        slant(cr, 26, y + 7, 34, MENU_ROW - 14, 6);
-        cairo_pattern_t *bp = cairo_pattern_create_linear(26, y, 60, y + MENU_ROW);
-        cairo_pattern_add_color_stop_rgb(bp, 0, VIOLET);
-        cairo_pattern_add_color_stop_rgb(bp, 1, PINK);
-        cairo_set_source(cr, bp);
-        cairo_fill(cr);
-        cairo_pattern_destroy(bp);
-        char ini[8] = {0};
-        ini[0] = m->apps[i].name[0];
-        text(cr, ini, "DejaVu Sans Bold 14px", 26, y + MENU_ROW / 2.0, 34, 1, 1, 1, 1, 1);
+        draw_icon(cr, m->apps[i].icon, m->apps[i].name, 26, y + 6, MENU_ROW - 12);
         text(cr, m->apps[i].name, "DejaVu Sans 13px", 72, y + MENU_ROW / 2.0, w - 100, 1, 1, 1, 0.95, 0);
     }
     if (m->napps == 0)
