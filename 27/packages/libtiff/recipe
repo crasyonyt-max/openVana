@@ -1,0 +1,13 @@
+# libtiff — TIFF images (GTK 4 needs it)
+version=4.7.1
+source=https://download.osgeo.org/libtiff/tiff-4.7.1.tar.xz
+md5=f1524d2d57d93e8a521c30e3a56b99e6
+depends="libjpeg-turbo cmake"
+description="TIFF image library"
+build() {
+    mkdir -p build && cd build
+    cmake -D CMAKE_INSTALL_PREFIX=/usr -D CMAKE_BUILD_TYPE=Release -D tiff-docs=OFF -D tiff-tests=OFF \
+          -D tiff-contrib=OFF -D tiff-tools=OFF -G Ninja ..
+    ninja
+    ninja install
+}

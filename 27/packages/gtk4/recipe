@@ -2,7 +2,7 @@
 version=4.20.2
 source=https://download.gnome.org/sources/gtk/4.20/gtk-4.20.2.tar.xz
 md5=92b636585eb973d66e26f182052c99f1
-depends="glib2 cairo pango harfbuzz fribidi gdk-pixbuf graphene libepoxy wayland wayland-protocols libxkbcommon"
+depends="libtiff libjpeg-turbo libpng glib2 cairo pango harfbuzz fribidi gdk-pixbuf graphene libepoxy wayland wayland-protocols libxkbcommon"
 description="GTK 4 toolkit"
 build() {
     meson setup build --prefix=/usr --buildtype=release -D x11-backend=false -D wayland-backend=true \
