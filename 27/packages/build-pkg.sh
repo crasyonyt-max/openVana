@@ -69,7 +69,10 @@ snapshot() {
 source /openvana-build/recipe
 snapshot > /tmp/before
 work=/sources/build-$name; rm -rf "$work"; mkdir -p "$work"; cd "$work"
-tar -xf "/sources/$tarball"
+case $tarball in                                      # single files (e.g. certificates) are not unpacked
+    *.tar*|*.tgz|*.zip) tar -xf "/sources/$tarball" ;;
+    *) mkdir -p "$name-src" && cp "/sources/$tarball" "$name-src/" ;;
+esac
 cd "$(ls -d */ | head -1)"
 export XORG_PREFIX=/usr XORG_CONFIG="--prefix=/usr --sysconfdir=/etc --localstatedir=/var --disable-static"
 build
