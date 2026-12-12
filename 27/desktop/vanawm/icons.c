@@ -11,12 +11,9 @@
 #include <unistd.h>
 #include "vanawm.h"
 
-#define PINK   1.000, 0.169, 0.839
-#define CYAN   0.247, 0.843, 1.000
-#define VIOLET 0.541, 0.231, 1.000
-#define NIGHT  0.043, 0.016, 0.125
+#include "gfx.h"
 
-enum { IC_NONE, IC_TERMINAL, IC_EDITOR, IC_FILES, IC_SETTINGS, IC_BROWSER };
+enum { IC_NONE, IC_TERMINAL, IC_EDITOR, IC_FILES, IC_SETTINGS, IC_BROWSER, IC_VANA };
 
 static int builtin_for(const char *name) {
     static const struct { const char *n; int id; } map[] = {
@@ -26,6 +23,7 @@ static int builtin_for(const char *name) {
         { "accessories-text-editor", IC_EDITOR },
         { "system-file-manager", IC_FILES }, { "vana-files", IC_FILES }, { "folder", IC_FILES },
         { "preferences-system", IC_SETTINGS }, { "vana-settings", IC_SETTINGS },
+        { "vana-27", IC_VANA }, { "openvana", IC_VANA },
         { "web-browser", IC_BROWSER }, { "vana-browser", IC_BROWSER },
     };
     for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
@@ -115,6 +113,9 @@ static void draw_builtin(cairo_t *cr, int id, double s) {
             cairo_set_source_rgb(cr, PINK);
             cairo_fill(cr);
         }
+        break;
+    case IC_VANA:
+        draw_27(cr, s * 0.5, s * 0.52, s * 0.58);
         break;
     case IC_BROWSER:                                   /* globe with a horizon grid */
         cairo_arc(cr, s * 0.5, s * 0.52, s * 0.28, 0, 2 * M_PI);

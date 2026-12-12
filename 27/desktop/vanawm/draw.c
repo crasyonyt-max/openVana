@@ -5,105 +5,11 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include <time.h>
-#include <pango/pangocairo.h>
 #include "vanawm.h"
 
-#define PINK   1.000, 0.169, 0.839
-#define CYAN   0.247, 0.843, 1.000
-#define VIOLET 0.541, 0.231, 1.000
-#define NIGHT  0.043, 0.016, 0.125
-#define SUN    1.000, 0.824, 0.247
-
-static void text(cairo_t *cr, const char *s, const char *font, double x, double y,
-                 double maxw, double r, double g, double b, double a, int align) {
-    PangoLayout *l = pango_cairo_create_layout(cr);
-    PangoFontDescription *fd = pango_font_description_from_string(font);
-    pango_layout_set_font_description(l, fd);
-    pango_layout_set_text(l, s, -1);
-    if (maxw > 0) {
-        pango_layout_set_width(l, (int)(maxw * PANGO_SCALE));
-        pango_layout_set_ellipsize(l, PANGO_ELLIPSIZE_END);
-        if (align == 1) pango_layout_set_alignment(l, PANGO_ALIGN_CENTER);
-        if (align == 2) pango_layout_set_alignment(l, PANGO_ALIGN_RIGHT);
-    }
-    int lw, lh;
-    pango_layout_get_pixel_size(l, &lw, &lh);
-    cairo_set_source_rgba(cr, r, g, b, a);
-    cairo_move_to(cr, x, y - lh / 2.0);          /* y is the vertical centre */
-    pango_cairo_show_layout(cr, l);
-    pango_font_description_free(fd);
-    g_object_unref(l);
-}
-
-/* parallelogram leaning right: bottom edge shifted left by `skew` */
-static void slant(cairo_t *cr, double x, double y, double w, double h, double skew) {
-    cairo_new_path(cr);
-    cairo_move_to(cr, x + skew, y);
-    cairo_line_to(cr, x + w, y);
-    cairo_line_to(cr, x + w - skew, y + h);
-    cairo_line_to(cr, x, y + h);
-    cairo_close_path(cr);
-}
-
-static cairo_pattern_t *neon_h(double x0, double x1, double a) {
-    cairo_pattern_t *p = cairo_pattern_create_linear(x0, 0, x1, 0);
-    cairo_pattern_add_color_stop_rgba(p, 0.0, PINK, a);
-    cairo_pattern_add_color_stop_rgba(p, 0.5, VIOLET, a);
-    cairo_pattern_add_color_stop_rgba(p, 1.0, CYAN, a);
-    return p;
-}
-
-/* The striped "27" from the openVana 27 logo: chrome-neon gradient, cut by horizontal
- * stripes that get wider towards the bottom (retro sunset style). */
-void draw_27(cairo_t *cr, double cx, double cy, double size) {
-    PangoLayout *l = pango_cairo_create_layout(cr);
-    char font[64];
-    snprintf(font, sizeof font, "DejaVu Sans Bold Oblique %dpx", (int)size);
-    PangoFontDescription *fd = pango_font_description_from_string(font);
-    pango_layout_set_font_description(l, fd);
-    pango_layout_set_text(l, "27", -1);
-    PangoRectangle ink, log;
-    pango_layout_get_pixel_extents(l, &ink, &log);
-    double x = cx - ink.x - ink.width / 2.0, y = cy - ink.y - ink.height / 2.0;
-    double top = cy - ink.height / 2.0, h = ink.height;
-
-    /* glow */
-    cairo_save(cr);
-    cairo_move_to(cr, x, y);
-    pango_cairo_layout_path(cr, l);
-    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-    cairo_set_source_rgba(cr, PINK, 0.25);
-    cairo_set_line_width(cr, size * 0.12);
-    cairo_stroke(cr);
-    cairo_restore(cr);
-
-    /* stripes: draw the gradient only on the bands between the gaps */
-    cairo_save(cr);
-    cairo_move_to(cr, x, y);
-    pango_cairo_layout_path(cr, l);
-    cairo_clip(cr);
-    cairo_pattern_t *g = cairo_pattern_create_linear(0, top, 0, top + h);
-    cairo_pattern_add_color_stop_rgb(g, 0.00, 1.0, 0.95, 1.0);
-    cairo_pattern_add_color_stop_rgb(g, 0.30, PINK);
-    cairo_pattern_add_color_stop_rgb(g, 0.65, VIOLET);
-    cairo_pattern_add_color_stop_rgb(g, 1.00, CYAN);
-    cairo_set_source(cr, g);
-    double yy = top - 1;
-    int i = 0;
-    while (yy < top + h + 1) {
-        double band = h * (0.16 - 0.018 * i), gap = h * (0.03 + 0.016 * i);
-        if (band < h * 0.05) band = h * 0.05;
-        cairo_rectangle(cr, cx - size * 2, yy, size * 4, band);
-        yy += band + gap;
-        i++;
-    }
-    cairo_fill(cr);
-    cairo_pattern_destroy(g);
-    cairo_restore(cr);
-    pango_font_description_free(fd);
-    g_object_unref(l);
-}
+#include "gfx.h"
 
 static unsigned rnd_state;
 static double rnd(void) { rnd_state = rnd_state * 1103515245u + 12345u; return ((rnd_state >> 8) & 0xffff) / 65535.0; }
@@ -241,7 +147,7 @@ void draw_taskbar(cairo_t *cr, struct vw_output *o, struct vw_server *s) {
     draw_27(cr, 49, h / 2.0 + 1, 34);
 
     /* window buttons */
-    int clock_w = 150, x0 = 104, avail = w - x0 - clock_w - 16;
+    int clock_w = CLOCK_W, x0 = 104, avail = w - x0 - clock_w - TRAY_W - 24;
     int n = 0;
     struct vw_view *v;
     wl_list_for_each(v, &s->views, link) if (v->mapped) n++;
@@ -278,8 +184,24 @@ void draw_taskbar(cairo_t *cr, struct vw_output *o, struct vw_server *s) {
     strftime(hm, sizeof hm, "%H:%M", &tm);
     strftime(date, sizeof date, "%d.%m.%Y", &tm);
     double cx = w - clock_w - 6;
+    /* tray: speaker + bell (with the number of notifications); together with the clock it opens quick settings */
+    double tx = cx - TRAY_W - 6;
+    o->qs_btn = (struct wlr_box){ (int)tx, 0, (int)(w - tx), h };
+    slant(cr, tx, 6, TRAY_W, h - 10, 12);
+    cairo_set_source_rgba(cr, VIOLET, s->qs.open ? 0.45 : 0.14);
+    cairo_fill(cr);
+    draw_glyph(cr, s->qs.muted || s->qs.volume == 0 ? GLYPH_MUTED : GLYPH_SPEAKER, tx + 12, h / 2.0 - 11, 22, 1, 1, 1, 0.9);
+    draw_glyph(cr, s->qs.dnd ? GLYPH_BELL_OFF : GLYPH_BELL, tx + 42, h / 2.0 - 11, 22, 1, 1, 1, 0.9);
+    if (s->nnotif && !s->qs.dnd) {
+        char num[8];
+        snprintf(num, sizeof num, "%d", s->nnotif > 9 ? 9 : s->nnotif);
+        cairo_arc(cr, tx + 62, h / 2.0 - 9, 7, 0, 2 * M_PI);
+        cairo_set_source_rgb(cr, PINK);
+        cairo_fill(cr);
+        text(cr, num, "DejaVu Sans Bold 9px", tx + 55, h / 2.0 - 9, 14, 1, 1, 1, 1, 1);
+    }
     slant(cr, cx, 6, clock_w, h - 10, 12);
-    cairo_set_source_rgba(cr, CYAN, 0.10);
+    cairo_set_source_rgba(cr, CYAN, s->qs.open ? 0.25 : 0.10);
     cairo_fill_preserve(cr);
     cairo_set_source_rgba(cr, CYAN, 0.6);
     cairo_set_line_width(cr, 1.2);

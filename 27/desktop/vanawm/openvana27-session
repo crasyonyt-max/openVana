@@ -24,4 +24,8 @@ fi
 export XDG_CONFIG_DIRS=/etc/xdg/openvana:/etc/xdg   # openVana 27 defaults (terminal colours, ...)
 export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
 mkdir -p "$HOME/.local/state"
+# a session D-Bus (for notifications and apps); without PAM/logind there is none yet
+if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null; then
+    exec dbus-run-session -- vanawm "$@" > "$HOME/.local/state/vanawm.log" 2>&1
+fi
 exec vanawm "$@" > "$HOME/.local/state/vanawm.log" 2>&1

@@ -85,6 +85,15 @@ def sha256(path):
     return h.hexdigest()
 
 
+def keep_setuid(member, dest):
+    """tarfile's "tar" filter (safe paths, no device files) but keep setuid/setgid on
+    regular files: helpers like vana-checkpass need it. Group/other write stays removed."""
+    m = tarfile.tar_filter(member, dest)
+    if m is not None and member.isreg() and member.mode & 0o6000:
+        m = m.replace(mode=member.mode & 0o6755, deep=False)
+    return m
+
+
 def open_pkg(path):
     """returns (info, tarfile) for a .vpm file (tar.zst, unpacked with the zstd tool)"""
     raw = subprocess.run(["zstd", "-dcq", path], check=True, stdout=subprocess.PIPE).stdout
@@ -117,7 +126,7 @@ def install_file(path):
     old_files = set()
     if old:
         old_files = set(open(os.path.join(DB, "installed", name, "files")).read().split("\n")) - {""}
-    tar.extractall(ROOT, members=members, filter="tar")
+    tar.extractall(ROOT, members=members, filter=keep_setuid)
     new_files = {m.name for m in members if not m.isdir()}
     for f in sorted(old_files - new_files, reverse=True):   # files dropped by the new version
         try:

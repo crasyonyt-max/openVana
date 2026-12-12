@@ -3,6 +3,7 @@
 #define VANAWM_H
 #include <stdbool.h>
 #include <cairo.h>
+#include <xkbcommon/xkbcommon.h>
 #include <wayland-server-core.h>
 #include <wlr/backend.h>
 #include <wlr/render/allocator.h>
@@ -26,6 +27,12 @@
 #define MENU_HEAD   92
 #define MENU_ROW    44
 #define MENU_FOOT   72
+#define QS_W        372     /* quick settings panel */
+#define NOTIF_W     380     /* notification cards */
+#define NOTIF_H     96
+#define MAX_NOTIF   32
+#define TRAY_W      78      /* speaker + bell left of the clock */
+#define CLOCK_W     150
 
 enum vw_tag_kind { TAG_VIEW = 1, TAG_DECO };
 struct vw_tag { enum vw_tag_kind kind; struct vw_view *view; };
@@ -56,7 +63,9 @@ struct vw_output {
     struct wlr_output *wlr_output;
     struct wlr_box box;                 /* position in the layout */
     struct wlr_scene_buffer *wallpaper, *taskbar;
-    struct wlr_box start_btn;
+    struct wlr_box start_btn, qs_btn;   /* qs_btn: tray + clock (opens quick settings) */
+    struct wlr_scene_buffer *lockbuf;
+    cairo_surface_t *lockbg;            /* wallpaper copy for the lock screen */
     struct { struct wlr_box box; struct vw_view *view; } task[MAX_TASKS];
     int ntask;
     struct wl_listener frame, request_state, destroy;
@@ -73,7 +82,40 @@ struct vw_menu {
     int hover;                          /* app index, -10..-12 power buttons, -1 none */
 };
 
-enum vw_cursor_mode { CUR_PASS, CUR_MOVE, CUR_RESIZE };
+enum vw_cursor_mode { CUR_PASS, CUR_MOVE, CUR_RESIZE, CUR_SLIDER };
+
+/* notifications (org.freedesktop.Notifications) */
+struct vw_notif {
+    uint32_t id;
+    char app[64], icon[96], summary[128], body[400];
+    long when;
+    bool toast;                         /* shown as a card right now */
+    struct wlr_scene_buffer *buf;
+    struct wlr_box box;                 /* card position (layout coordinates) */
+    struct wl_event_source *timer;
+    void *timer_ctx;
+};
+
+/* quick settings panel */
+enum { QS_NONE, QS_DND, QS_MUTE, QS_LOCK, QS_VOL, QS_BRI, QS_CLEAR, QS_ITEM = 100 };
+struct vw_qs {
+    bool open;
+    struct wlr_box box;
+    struct wlr_scene_buffer *buf;
+    int hover, slider;                  /* hit ids */
+    struct { struct wlr_box box; int id; } hit[24];
+    int nhit;
+    int volume, bright;                 /* 0..100, -1 = not available */
+    bool muted, dnd;
+};
+
+struct vw_lock {
+    bool on, checking, failed, nopass;
+    char pw[128];
+    int len;
+    struct wl_event_source *check;
+    int check_fd;
+};
 
 struct vw_server {
     struct wl_display *display;
@@ -101,6 +143,14 @@ struct vw_server {
     uint32_t resize_edges;
 
     struct vw_menu menu;
+    struct vw_qs qs;
+    struct vw_lock lock;
+    struct vw_notif notif[MAX_NOTIF];   /* newest first */
+    int nnotif;
+    uint32_t next_notif_id;
+    void *bus;                          /* sd_bus (session bus) */
+    struct wl_event_source *bus_src, *startup_timer;
+    struct wlr_scene_tree *layer_notif, *layer_lock;
     bool hover_start;
     bool super_alone;
     struct vw_view *hover_view;
@@ -115,7 +165,35 @@ void draw_27(cairo_t *cr, double cx, double cy, double size);
 void draw_wallpaper(cairo_t *cr, int w, int h);
 void draw_taskbar(cairo_t *cr, struct vw_output *o, struct vw_server *s);
 void draw_menu(cairo_t *cr, struct vw_menu *m);
+void draw_glyph(cairo_t *cr, int which, double x, double y, double size, double r, double g, double b, double a);
+enum { GLYPH_SPEAKER, GLYPH_MUTED, GLYPH_BELL, GLYPH_BELL_OFF, GLYPH_LOCK, GLYPH_SUN };
 void draw_icon(cairo_t *cr, const char *icon, const char *label, double x, double y, double size);
 void draw_frame(cairo_t *cr, int fw, int fh, const char *title, bool active, int hover_btn);
+
+
+/* main.c helpers used by shell.c */
+struct cbuf;
+struct cbuf *cbuf_new(int w, int h, cairo_t **cr);
+struct wlr_scene_buffer *cbuf_show(struct cbuf *c, cairo_t *cr, struct wlr_scene_buffer *node, struct wlr_scene_tree *parent);
+void spawn(const char *cmd);
+struct vw_output *output_at(struct vw_server *s, double x, double y);
+void redraw_taskbars(struct vw_server *s);
+void menu_close(struct vw_server *s);
+
+/* shell.c: quick settings, notifications, lock screen, sounds */
+void shell_init(struct vw_server *s);
+void shell_finish(struct vw_server *s);
+void qs_toggle(struct vw_server *s);
+void qs_close(struct vw_server *s);
+bool qs_motion(struct vw_server *s);            /* true: pointer is over the panel */
+bool qs_button(struct vw_server *s, bool pressed);
+bool qs_key(struct vw_server *s, xkb_keysym_t sym);
+bool notif_button(struct vw_server *s);
+void notif_relayout(struct vw_server *s);
+uint32_t notify(struct vw_server *s, const char *app, const char *icon, const char *summary, const char *body, int timeout_ms);
+void lock_screen(struct vw_server *s);
+void lock_key(struct vw_server *s, xkb_keysym_t sym, uint32_t ch);
+void lock_redraw(struct vw_server *s);
+void sound_play(struct vw_server *s, const char *name);
 
 #endif

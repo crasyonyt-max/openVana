@@ -1,0 +1,16 @@
+[Unit]
+Description=openVana 27 boot animation
+DefaultDependencies=no
+After=systemd-vconsole-setup.service
+Before=sysinit.target
+Conflicts=emergency.service rescue.service shutdown.target
+ConditionKernelCommandLine=!openvana.console
+ConditionKernelCommandLine=!nosplash
+
+[Service]
+ExecStart=/usr/bin/vana-splash
+TimeoutStopSec=3
+RuntimeMaxSec=120
+
+[Install]
+WantedBy=sysinit.target

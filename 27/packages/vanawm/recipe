@@ -1,10 +1,13 @@
 # vanawm — the openVana 27 desktop: window manager, taskbar, start menu, wallpaper (own code: desktop/vanawm)
-version=27.0.1
+version=27.0.2
 source=local:desktop/vanawm
-depends="wlroots cairo pango dejavu-fonts foot"
-description="openVana 27 desktop (window manager, taskbar, start menu)"
+depends="wlroots cairo pango dejavu-fonts foot alsa-lib alsa-utils"
+description="openVana 27 desktop (window manager, taskbar, start menu, quick settings, notifications, lock screen, boot animation)"
 build() {
     meson setup build --prefix=/usr --sysconfdir=/etc --buildtype=release
     ninja -C build
     ninja -C build install
+}
+post_install() {
+    systemctl enable vana-splash.service 2>/dev/null || true
 }
