@@ -1,0 +1,11 @@
+# libgpg-error — error codes for libgcrypt
+version=1.55
+source=https://www.gnupg.org/ftp/gcrypt/libgpg-error/libgpg-error-1.55.tar.bz2
+md5=0430e56fd67d0751b83fc18b0f56a084
+depends=""
+description="GnuPG error codes"
+build() {
+    ./configure --prefix=/usr --disable-doc
+    make
+    make install
+}

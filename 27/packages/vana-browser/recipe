@@ -1,0 +1,11 @@
+# vana-browser — Vana Browser, the openVana 27 web browser (own code: desktop/browser, on WebKitGTK)
+version=27.0.1
+source=local:desktop
+depends="webkitgtk gtk4 vanawm"
+description="Vana Browser"
+build() {
+    cd browser
+    meson setup build --prefix=/usr --buildtype=release
+    ninja -C build
+    ninja -C build install
+}

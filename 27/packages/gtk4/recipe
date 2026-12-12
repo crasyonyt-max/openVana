@@ -1,0 +1,19 @@
+# GTK 4 — toolkit used by WebKitGTK and Vana Browser (Wayland only)
+version=4.20.2
+source=https://download.gnome.org/sources/gtk/4.20/gtk-4.20.2.tar.xz
+md5=92b636585eb973d66e26f182052c99f1
+depends="glib2 cairo pango harfbuzz fribidi gdk-pixbuf graphene libepoxy wayland wayland-protocols libxkbcommon"
+description="GTK 4 toolkit"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D x11-backend=false -D wayland-backend=true \
+          -D broadway-backend=false -D media-gstreamer=disabled -D print-cpdb=disabled -D print-cups=disabled \
+          -D vulkan=disabled -D cloudproviders=disabled -D sysprof=disabled -D tracker=disabled \
+          -D colord=disabled -D f16c=enabled -D introspection=disabled -D documentation=false \
+          -D man-pages=false -D build-demos=false -D build-testsuite=false -D build-examples=false \
+          -D build-tests=false -D accesskit=disabled
+    ninja -C build
+    ninja -C build install
+}
+post_install() {
+    glib-compile-schemas /usr/share/glib-2.0/schemas 2>/dev/null || true
+}

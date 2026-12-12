@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Notepad
+Comment=Write and edit text files
+Exec=notepad %F
+Icon=accessories-text-editor
+Categories=Utility;TextEditor;
+MimeType=text/plain;text/x-csrc;text/x-chdr;text/x-python;application/x-shellscript;text/markdown;

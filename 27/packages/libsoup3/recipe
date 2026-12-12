@@ -1,0 +1,12 @@
+# libsoup 3 — HTTP library of WebKit
+version=3.6.5
+source=https://download.gnome.org/sources/libsoup/3.6/libsoup-3.6.5.tar.xz
+md5=181a474d783492e3f5f7cbfb047bcecd
+depends="glib-networking libpsl nghttp2 libxml2"
+description="HTTP client/server library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D vapi=disabled -D gssapi=disabled \
+          -D introspection=disabled -D sysprof=disabled -D tests=false -D docs=disabled -D brotli=disabled -D ntlm=disabled
+    ninja -C build
+    ninja -C build install
+}

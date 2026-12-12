@@ -1,4 +1,4 @@
-project('vana-apps', 'c', version : '27.0.1', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
+project('vana-apps', 'c', version : '27.0.2', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 add_project_arguments('-Wno-unused-parameter', '-Wno-format-truncation', '-Wno-missing-field-initializers', language : 'c')
 cc = meson.get_compiler('c')
 
@@ -26,4 +26,6 @@ executable('vana-settings', 'settings.c', dependencies : uidep, install : true)
 install_data('vana-settings.desktop', install_dir : get_option('datadir') / 'applications')
 executable('vana-installer', 'installer.c', dependencies : uidep, install : true)
 install_data('vana-installer.desktop', install_dir : get_option('datadir') / 'applications')
+executable('notepad', 'notepad.c', dependencies : uidep, install : true)
+install_data('notepad.desktop', install_dir : get_option('datadir') / 'applications')
 install_data('vana-install', install_dir : get_option('bindir'), install_mode : 'rwxr-xr-x')

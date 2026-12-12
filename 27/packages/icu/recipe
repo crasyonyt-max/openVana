@@ -1,0 +1,12 @@
+# ICU — Unicode and language support (needed by WebKit and HarfBuzz' ICU part)
+version=77.1
+source=https://github.com/unicode-org/icu/releases/download/release-77-1/icu4c-77_1-src.tgz
+md5=bc0132b4c43db8455d2446c3bae58898
+depends=""
+description="International Components for Unicode"
+build() {
+    cd source
+    ./configure --prefix=/usr --disable-tests --disable-samples
+    make
+    make install
+}

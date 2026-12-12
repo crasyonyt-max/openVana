@@ -1,0 +1,11 @@
+# libpsl — public suffix list (which sites may share cookies)
+version=0.21.5
+source=https://github.com/rockdaboot/libpsl/releases/download/0.21.5/libpsl-0.21.5.tar.gz
+md5=870a798ee9860b6e77896548428dba7b
+depends=""
+description="Public Suffix List library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D tests=false -D docs=false
+    ninja -C build
+    ninja -C build install
+}

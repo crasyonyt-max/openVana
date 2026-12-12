@@ -1,0 +1,11 @@
+# ca-certificates — the trusted root certificates (Mozilla's list, as published by curl.se),
+# so HTTPS works in the browser and on the command line.
+version=2025.12.02
+source=https://curl.se/ca/cacert-2025-12-02.pem
+md5=fafa2b78f98273ea332251e3d1628b02
+depends=""
+description="Trusted certificate authorities for HTTPS"
+build() {
+    install -Dm644 /sources/cacert-2025-12-02.pem /etc/ssl/certs/ca-certificates.crt
+    ln -sf certs/ca-certificates.crt /etc/ssl/cert.pem
+}

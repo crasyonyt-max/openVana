@@ -41,6 +41,8 @@ struct vui {
     struct buf bufs[2];
     int w, h, pend_w, pend_h;
     bool configured, dirty, frame_pending, running;
+    bool (*on_close)(vui *u, void *data);  /* return false to keep the window open */
+    void *draw_data;
     struct wl_callback *frame_cb;
     vui_draw_fn draw;
     void *data;
@@ -55,11 +57,18 @@ struct vui {
     struct xkb_context *xkb;
     struct xkb_keymap *keymap;
     struct xkb_state *xstate;
-    struct { xkb_keysym_t sym; char utf8[8]; } keys[64];   /* this frame's key presses, in order */
+    struct { xkb_keysym_t sym; char utf8[8]; bool ctrl, shift; } keys[64];   /* this frame's key presses, in order */
     int nkeys;
     int repeat_rate, repeat_delay, repeat_fd;
     uint32_t repeat_key;
-    bool ctrl;
+    bool ctrl, shift;
+    uint32_t serial;                    /* last input serial (for the clipboard) */
+    struct wl_data_device_manager *ddm;
+    struct wl_data_device *ddev;
+    struct wl_data_offer *sel;          /* what another app put on the clipboard */
+    bool sel_text;
+    struct wl_data_source *src;         /* our own clipboard content */
+    char *clip;
     int focus, slider_drag;
     bool defer_keys;                    /* a click moved the focus: hand typed keys to the new field next frame */
 
@@ -152,7 +161,12 @@ static void top_configure(void *data, struct xdg_toplevel *t, int32_t w, int32_t
     u->pend_w = w;
     u->pend_h = h;
 }
-static void top_close(void *data, struct xdg_toplevel *t) { ((vui *)data)->running = false; }
+static void top_close(void *data, struct xdg_toplevel *t) {
+    vui *u = data;
+    if (u->on_close && !u->on_close(u, u->draw_data)) { u->dirty = true; return; }
+    u->running = false;
+}
+void vui_on_close(vui *u, bool (*cb)(vui *u, void *data)) { u->on_close = cb; }
 static void top_bounds(void *data, struct xdg_toplevel *t, int32_t w, int32_t h) {}
 static void top_caps(void *data, struct xdg_toplevel *t, struct wl_array *caps) {}
 static const struct xdg_toplevel_listener top_listener = {
@@ -181,6 +195,7 @@ static void p_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl
 }
 static void p_button(void *d, struct wl_pointer *p, uint32_t serial, uint32_t t, uint32_t button, uint32_t state) {
     vui *u = d;
+    u->serial = serial;
     bool pressed = state == WL_POINTER_BUTTON_STATE_PRESSED;
     if (button == BTN_LEFT) {
         if (pressed) { u->down = true; u->px = u->mx; u->py = u->my; }
@@ -249,12 +264,15 @@ static void key_event(vui *u, uint32_t key) {
     char t[16];
     int n = xkb_state_key_get_utf8(u->xstate, key + 8, t, sizeof t);
     u->keys[u->nkeys].utf8[0] = 0;
+    u->keys[u->nkeys].ctrl = u->ctrl;
+    u->keys[u->nkeys].shift = u->shift;
     if (n > 0 && n < 8 && (unsigned char)t[0] >= 0x20 && t[0] != 0x7f && !u->ctrl) memcpy(u->keys[u->nkeys].utf8, t, n + 1);
     u->nkeys++;
     u->dirty = true;
 }
 static void k_key(void *d, struct wl_keyboard *k, uint32_t serial, uint32_t t, uint32_t key, uint32_t state) {
     vui *u = d;
+    u->serial = serial;
     struct itimerspec ts = {0};
     if (state == WL_KEYBOARD_KEY_STATE_PRESSED) {
         key_event(u, key);
@@ -273,6 +291,7 @@ static void k_mods(void *d, struct wl_keyboard *k, uint32_t s, uint32_t dep, uin
     if (!u->xstate) return;
     xkb_state_update_mask(u->xstate, dep, lat, lock, 0, 0, grp);
     u->ctrl = xkb_state_mod_name_is_active(u->xstate, XKB_MOD_NAME_CTRL, XKB_STATE_MODS_EFFECTIVE) > 0;
+    u->shift = xkb_state_mod_name_is_active(u->xstate, XKB_MOD_NAME_SHIFT, XKB_STATE_MODS_EFFECTIVE) > 0;
 }
 static void k_repeat(void *d, struct wl_keyboard *k, int32_t rate, int32_t delay) {
     vui *u = d;
@@ -297,6 +316,85 @@ static void seat_caps(void *d, struct wl_seat *seat, uint32_t caps) {
 static void seat_name(void *d, struct wl_seat *s, const char *n) {}
 static const struct wl_seat_listener seat_listener = { .capabilities = seat_caps, .name = seat_name };
 
+
+/* ---- clipboard (wl_data_device) ---- */
+static bool is_text_mime(const char *m) {
+    return !strcmp(m, "text/plain;charset=utf-8") || !strcmp(m, "text/plain") || !strcmp(m, "UTF8_STRING") || !strcmp(m, "TEXT");
+}
+static void offer_offer(void *d, struct wl_data_offer *o, const char *mime) {
+    vui *u = d;
+    if (is_text_mime(mime)) wl_data_offer_set_user_data(o, (void *)1);
+    (void)u;
+}
+static void offer_actions(void *d, struct wl_data_offer *o, uint32_t a) {}
+static void offer_action(void *d, struct wl_data_offer *o, uint32_t a) {}
+static const struct wl_data_offer_listener offer_listener = { .offer = offer_offer, .source_actions = offer_actions, .action = offer_action };
+static void dd_offer(void *d, struct wl_data_device *dd, struct wl_data_offer *o) {
+    wl_data_offer_add_listener(o, &offer_listener, d);
+    wl_data_offer_set_user_data(o, NULL);
+}
+static void dd_enter(void *d, struct wl_data_device *dd, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o) {}
+static void dd_leave(void *d, struct wl_data_device *dd) {}
+static void dd_motion(void *d, struct wl_data_device *dd, uint32_t t, wl_fixed_t x, wl_fixed_t y) {}
+static void dd_drop(void *d, struct wl_data_device *dd) {}
+static void dd_selection(void *d, struct wl_data_device *dd, struct wl_data_offer *o) {
+    vui *u = d;
+    if (u->sel) wl_data_offer_destroy(u->sel);
+    u->sel = o;
+    u->sel_text = o && wl_data_offer_get_user_data(o);
+}
+static const struct wl_data_device_listener dd_listener = {
+    .data_offer = dd_offer, .enter = dd_enter, .leave = dd_leave, .motion = dd_motion, .drop = dd_drop, .selection = dd_selection };
+static void src_target(void *d, struct wl_data_source *s, const char *m) {}
+static void src_send(void *d, struct wl_data_source *s, const char *mime, int32_t fd) {
+    vui *u = d;
+    if (u->clip) {
+        size_t n = strlen(u->clip), off = 0;
+        while (off < n) { ssize_t w = write(fd, u->clip + off, n - off); if (w <= 0) break; off += w; }
+    }
+    close(fd);
+}
+static void src_cancelled(void *d, struct wl_data_source *s) {
+    vui *u = d;
+    if (u->src == s) u->src = NULL;
+    wl_data_source_destroy(s);
+}
+static const struct wl_data_source_listener src_listener = { .target = src_target, .send = src_send, .cancelled = src_cancelled };
+
+void vui_copy(vui *u, const char *text) {
+    free(u->clip);
+    u->clip = strdup(text);
+    if (!u->ddev) return;
+    if (u->src) wl_data_source_destroy(u->src);
+    u->src = wl_data_device_manager_create_data_source(u->ddm);
+    wl_data_source_add_listener(u->src, &src_listener, u);
+    wl_data_source_offer(u->src, "text/plain;charset=utf-8");
+    wl_data_source_offer(u->src, "text/plain");
+    wl_data_source_offer(u->src, "UTF8_STRING");
+    wl_data_device_set_selection(u->ddev, u->src, u->serial);
+}
+char *vui_paste(vui *u) {
+    if (u->src || !u->ddev) return u->clip ? strdup(u->clip) : NULL;   /* we own the clipboard */
+    if (!u->sel || !u->sel_text) return NULL;
+    int p[2];
+    if (pipe(p) < 0) return NULL;
+    wl_data_offer_receive(u->sel, "text/plain;charset=utf-8", p[1]);
+    wl_display_flush(u->dpy);
+    close(p[1]);
+    size_t cap = 4096, len = 0;
+    char *buf = malloc(cap);
+    struct pollfd pf = { p[0], POLLIN, 0 };
+    while (poll(&pf, 1, 2000) > 0) {
+        if (len + 4096 > cap) buf = realloc(buf, cap *= 2);
+        ssize_t r = read(p[0], buf + len, cap - len - 1);
+        if (r <= 0) break;
+        len += r;
+    }
+    close(p[0]);
+    buf[len] = 0;
+    return buf;
+}
+
 static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char *iface, uint32_t ver) {
     vui *u = d;
     if (!strcmp(iface, wl_compositor_interface.name)) u->comp = wl_registry_bind(r, name, &wl_compositor_interface, 4);
@@ -307,7 +405,9 @@ static void reg_global(void *d, struct wl_registry *r, uint32_t name, const char
     } else if (!strcmp(iface, wl_seat_interface.name) && !u->seat) {
         u->seat = wl_registry_bind(r, name, &wl_seat_interface, ver < 8 ? ver : 8);
         wl_seat_add_listener(u->seat, &seat_listener, u);
-    } else if (!strcmp(iface, zxdg_decoration_manager_v1_interface.name))
+    } else if (!strcmp(iface, wl_data_device_manager_interface.name))
+        u->ddm = wl_registry_bind(r, name, &wl_data_device_manager_interface, ver < 3 ? ver : 3);
+    else if (!strcmp(iface, zxdg_decoration_manager_v1_interface.name))
         u->deco_mgr = wl_registry_bind(r, name, &zxdg_decoration_manager_v1_interface, 1);
 }
 static void reg_remove(void *d, struct wl_registry *r, uint32_t name) {}
@@ -335,6 +435,10 @@ vui *vui_create(const char *app_id, const char *title, int w, int h) {
     wl_registry_add_listener(u->reg, &reg_listener, u);
     wl_display_roundtrip(u->dpy);
     wl_display_roundtrip(u->dpy);
+    if (u->ddm && u->seat) {
+        u->ddev = wl_data_device_manager_get_data_device(u->ddm, u->seat);
+        wl_data_device_add_listener(u->ddev, &dd_listener, u);
+    }
     if (!u->comp || !u->shm || !u->wm) { fprintf(stderr, "%s: the desktop lacks required protocols\n", app_id); exit(1); }
     u->w = w;
     u->h = h;
@@ -374,6 +478,7 @@ void vui_run(vui *u, vui_draw_fn draw, void *data) {
     u->draw = draw;
     u->data = data;
     u->running = true;
+    u->draw_data = data;
     if (!u->dpy) {
         const char *hover = getenv("VANAUI_HOVER");     /* "x,y" to show a hover state */
         if (hover) sscanf(hover, "%lf,%lf", &u->mx, &u->my);
@@ -436,6 +541,19 @@ bool vui_key(vui *u, xkb_keysym_t sym) {
     return false;
 }
 bool vui_ctrl(vui *u) { return u->ctrl; }
+bool vui_pop_key(vui *u, vui_keypress *k) {
+    for (int i = 0; i < u->nkeys; i++) {
+        if (u->keys[i].sym == XKB_KEY_NoSymbol && !u->keys[i].utf8[0]) continue;
+        k->sym = u->keys[i].sym;
+        memcpy(k->utf8, u->keys[i].utf8, sizeof k->utf8);
+        k->ctrl = u->keys[i].ctrl;
+        k->shift = u->keys[i].shift;
+        u->keys[i].sym = XKB_KEY_NoSymbol;
+        u->keys[i].utf8[0] = 0;
+        return true;
+    }
+    return false;
+}
 double vui_mouse_x(vui *u) { return u->mx; }
 double vui_mouse_y(vui *u) { return u->my; }
 bool vui_mouse_down(vui *u) { return u->down; }

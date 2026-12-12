@@ -1,0 +1,11 @@
+# libepoxy — OpenGL function loading
+version=1.5.10
+source=https://download.gnome.org/sources/libepoxy/1.5/libepoxy-1.5.10.tar.xz
+md5=10c635557904aed5239a4885a7c4efb7
+depends="mesa"
+description="OpenGL function pointer management"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D x11=false -D tests=false -D docs=false
+    ninja -C build
+    ninja -C build install
+}

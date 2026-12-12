@@ -1,0 +1,21 @@
+# WebKitGTK — the web engine of Vana Browser (GTK 4 API, Wayland only).
+# Without video/audio playback and WebRTC for now (no GStreamer yet).
+version=2.54.4
+source=https://webkitgtk.org/releases/webkitgtk-2.54.4.tar.xz
+md5=3fe429d2937d605bba04a2471d040e5b
+depends="gtk4 libsoup3 icu harfbuzz libjpeg-turbo libwebp libtasn1 libgcrypt libxslt ruby unifdef cmake"
+description="Web content engine for GTK"
+build() {
+    mkdir build && cd build
+    cmake -D CMAKE_BUILD_TYPE=Release -D CMAKE_INSTALL_PREFIX=/usr -D CMAKE_SKIP_INSTALL_RPATH=ON \
+          -D PORT=GTK -D USE_GTK4=ON -D USE_LIBSECRET=OFF -D USE_LIBHYPHEN=OFF -D USE_WOFF2=OFF \
+          -D USE_AVIF=OFF -D USE_JPEGXL=OFF -D USE_LCMS=OFF -D USE_LIBBACKTRACE=OFF -D USE_SYSPROF_CAPTURE=OFF \
+          -D USE_GSTREAMER=OFF -D ENABLE_VIDEO=OFF -D ENABLE_WEB_AUDIO=OFF -D ENABLE_MEDIA_STREAM=OFF \
+          -D ENABLE_WEB_RTC=OFF -D ENABLE_WEB_CODECS=OFF -D ENABLE_ENCRYPTED_MEDIA=OFF \
+          -D ENABLE_SPEECH_SYNTHESIS=OFF -D ENABLE_GAMEPAD=OFF -D ENABLE_BUBBLEWRAP_SANDBOX=OFF \
+          -D ENABLE_SPELLCHECK=OFF -D ENABLE_INTROSPECTION=OFF -D ENABLE_DOCUMENTATION=OFF \
+          -D ENABLE_JOURNALD_LOG=OFF -D ENABLE_X11_PLATFORM=OFF -D ENABLE_WAYLAND_PLATFORM=ON \
+          -D ENABLE_MINIBROWSER=OFF -D ENABLE_API_TESTS=OFF -D USE_SOUP2=OFF -Wno-dev -G Ninja ..
+    ninja -j4
+    ninja install
+}

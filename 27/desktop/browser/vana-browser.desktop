@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Vana Browser
+Comment=Browse the web
+Exec=vana-browser %U
+Icon=web-browser
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;

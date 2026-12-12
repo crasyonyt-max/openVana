@@ -1,0 +1,15 @@
+# gdk-pixbuf — image loading for GTK
+version=2.42.12
+source=https://download.gnome.org/sources/gdk-pixbuf/2.42/gdk-pixbuf-2.42.12.tar.xz
+md5=f986fdbba5ec6233c96f8b6535811780
+depends="glib2 libpng libjpeg-turbo"
+description="Image loading library"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D others=enabled -D tiff=disabled \
+          -D introspection=disabled -D man=false -D gtk_doc=false -D tests=false -D installed_tests=false
+    ninja -C build
+    ninja -C build install
+}
+post_install() {
+    gdk-pixbuf-query-loaders --update-cache 2>/dev/null || true
+}

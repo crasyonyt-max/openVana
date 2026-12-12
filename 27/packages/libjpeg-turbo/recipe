@@ -1,0 +1,13 @@
+# libjpeg-turbo — JPEG images
+version=3.1.2
+source=https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.2/libjpeg-turbo-3.1.2.tar.gz
+md5=6f4780b95edde615c34de515f5eb617a
+depends="cmake"
+description="JPEG image codec"
+build() {
+    mkdir build && cd build
+    cmake -D CMAKE_INSTALL_PREFIX=/usr -D CMAKE_BUILD_TYPE=RELEASE -D ENABLE_STATIC=FALSE \
+          -D CMAKE_INSTALL_DEFAULT_LIBDIR=lib -D CMAKE_SKIP_INSTALL_RPATH=ON -G Ninja ..
+    ninja
+    ninja install
+}

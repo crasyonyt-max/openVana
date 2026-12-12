@@ -1,0 +1,12 @@
+# glib-networking — TLS (HTTPS) for GLib programs, using OpenSSL
+version=2.80.1
+source=https://download.gnome.org/sources/glib-networking/2.80/glib-networking-2.80.1.tar.xz
+md5=405e6c058723217a1307ba8415615f9d
+depends="glib2 ca-certificates"
+description="Network extensions for GLib (TLS)"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D gnutls=disabled -D openssl=enabled \
+          -D libproxy=disabled -D gnome_proxy=disabled
+    ninja -C build
+    ninja -C build install
+}

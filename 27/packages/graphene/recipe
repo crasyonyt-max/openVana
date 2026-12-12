@@ -1,0 +1,11 @@
+# graphene — vector maths for GTK 4
+version=1.10.8
+source=https://download.gnome.org/sources/graphene/1.10/graphene-1.10.8.tar.xz
+md5=169e3c507b5a5c26e9af492412070b81
+depends="glib2"
+description="Thin layer of graphic data types"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D tests=false -D introspection=disabled
+    ninja -C build
+    ninja -C build install
+}

@@ -1,0 +1,11 @@
+# nghttp2 — HTTP/2
+version=1.66.0
+source=https://github.com/nghttp2/nghttp2/releases/download/v1.66.0/nghttp2-1.66.0.tar.xz
+md5=295c22437cc44e1634a2b82ea93df747
+depends=""
+description="HTTP/2 library"
+build() {
+    ./configure --prefix=/usr --disable-static --enable-lib-only
+    make
+    make install
+}

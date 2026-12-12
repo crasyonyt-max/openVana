@@ -1,0 +1,10 @@
+# unifdef — removes #ifdef blocks (WebKit build tool)
+version=2.12
+source=https://dotat.at/prog/unifdef/unifdef-2.12.tar.xz
+md5=ae8c0b3b4c43c1f6bc5f32412a820818
+depends=""
+description="Selectively remove C preprocessor conditionals"
+build() {
+    make
+    make prefix=/usr install
+}

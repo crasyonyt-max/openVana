@@ -1,0 +1,12 @@
+# Ruby — needed only to build WebKit (its code generators are Ruby scripts)
+version=3.4.7
+source=https://cache.ruby-lang.org/pub/ruby/3.4/ruby-3.4.7.tar.xz
+md5=1a463bb93921c74e48b501e05a197b6d
+depends=""
+description="Ruby interpreter"
+build() {
+    ./configure --prefix=/usr --disable-rpath --enable-shared --without-valgrind --without-baseruby \
+                --disable-install-doc --disable-install-rdoc
+    make
+    make install
+}

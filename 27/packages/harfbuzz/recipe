@@ -1,12 +1,13 @@
 # HarfBuzz (BLFS 13.1) — text shaping
 version=14.3.1
+release=2
 source=https://github.com/harfbuzz/harfbuzz/releases/download/14.3.1/harfbuzz-14.3.1.tar.xz
 md5=4baccda978c92e5f27702ed8b3ceefa7
-depends="freetype2 glib2"
+depends="freetype2 glib2 icu"
 description="Text shaping engine"
 build() {
     meson setup build --prefix=/usr --buildtype=release -D graphite2=disabled -D introspection=disabled \
-          -D tests=disabled -D docs=disabled
+          -D tests=disabled -D docs=disabled -D icu=enabled
     ninja -C build
     ninja -C build install
 }

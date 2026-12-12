@@ -1,0 +1,11 @@
+# libxslt — XSLT (web pages with XSL stylesheets)
+version=1.1.43
+source=https://download.gnome.org/sources/libxslt/1.1/libxslt-1.1.43.tar.xz
+md5=5dc0179c81be7a3082b43030ecfdebd4
+depends="libxml2"
+description="XSLT library"
+build() {
+    ./configure --prefix=/usr --disable-static --without-python
+    make
+    make install
+}

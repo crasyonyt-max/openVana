@@ -1,0 +1,15 @@
+# lld — the LLVM linker (same LLVM release as packages/llvm). Wine needs it to link its
+# Windows (PE) parts with clang, so no separate MinGW toolchain is needed.
+version=22.1.8
+source=https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz
+md5=69065494ebcb1150b2a329c1b3db7584
+depends="llvm cmake"
+description="LLVM linker"
+build() {
+    mkdir -v lld/build
+    cd lld/build
+    cmake -D CMAKE_INSTALL_PREFIX=/usr -D CMAKE_BUILD_TYPE=Release -D LLVM_DIR=/usr/lib/cmake/llvm \
+          -D LLVM_INCLUDE_TESTS=OFF -D BUILD_SHARED_LIBS=OFF -D CMAKE_SKIP_INSTALL_RPATH=ON -W no-dev -G Ninja ..
+    ninja
+    ninja install
+}

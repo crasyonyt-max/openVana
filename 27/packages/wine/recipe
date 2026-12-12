@@ -1,0 +1,16 @@
+# Wine — runs Windows programs (.exe) on openVana 27. Built in the "new WoW64" mode:
+# one 64-bit build that runs both 64-bit and 32-bit Windows programs, with the Windows
+# parts compiled by clang + lld. No X11: Wine draws its windows with its Wayland driver.
+version=11.0
+source=https://dl.winehq.org/wine/source/11.0/wine-11.0.tar.xz
+md5=f69dbda081555c439de07c28ab1dcdb5
+depends="lld freetype2 fontconfig wayland libxkbcommon alsa-lib"
+description="Compatibility layer for running Windows programs"
+build() {
+    ./configure --prefix=/usr --enable-archs=i386,x86_64 --without-x --with-wayland \
+                --without-gstreamer --without-cups --without-sane --without-gphoto --without-v4l2 \
+                --without-pcap --without-krb5 --without-netapi --without-capi --without-oss \
+                --disable-tests
+    make
+    make install
+}

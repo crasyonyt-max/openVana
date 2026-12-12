@@ -1,0 +1,11 @@
+# libtasn1 — ASN.1 parser (certificates; needed by WebKit)
+version=4.20.0
+source=https://ftp.gnu.org/gnu/libtasn1/libtasn1-4.20.0.tar.gz
+md5=930f71d788cf37505a0327c1b84741be
+depends=""
+description="ASN.1 library"
+build() {
+    ./configure --prefix=/usr --disable-static
+    make
+    make install
+}
