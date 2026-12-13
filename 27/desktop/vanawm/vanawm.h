@@ -158,7 +158,8 @@ struct vw_server {
 
     struct wl_listener new_output, new_input, new_toplevel, new_popup, new_deco,
         cursor_motion, cursor_motion_abs, cursor_button, cursor_axis, cursor_frame,
-        request_cursor, request_selection, request_primary;
+        request_cursor, request_selection, request_primary, request_start_drag, start_drag;
+    struct wlr_scene_tree *layer_drag;          /* the icon of a drag-and-drop, above everything */
 };
 
 void draw_27(cairo_t *cr, double cx, double cy, double size);

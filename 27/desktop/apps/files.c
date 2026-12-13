@@ -2,7 +2,7 @@
 /* openVana 27 — Files (vana-files): the file explorer.
  * Sidebar with places and drives, back/forward/up, editable path bar, grid or list view,
  * copy/cut/paste, rename, new folder, delete, right-click menus. Windows programs (.exe/.msi)
- * open with Wine, text files with Vim, other files with the app their .desktop file names. */
+ * open with Wine, text files with Notepad, pictures/videos/music/web pages in their own Viewer window. */
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
@@ -51,6 +51,12 @@ static struct {
     enum dlg_kind dlg;
     char dlg_buf[256], dlg_msg[512];
     char status[256];
+    /* where things were drawn last frame (for drops) */
+    struct { double x, y, w, h; int i; } hit[512];
+    int nhit;
+    struct { double x, y, w, h; char path[PATH_MAX]; } phit[24];
+    int nphit;
+    double area_x, area_y, area_w, area_h;
 } F;
 
 /* ---------- helpers ---------- */
@@ -182,6 +188,13 @@ static void open_entry(struct entry *e) {
         }
         return;
     }
+    if ((e->kind == K_IMAGE || e->kind == K_VIDEO || e->kind == K_AUDIO ||
+         (e->kind == K_TEXT && (ext_in(ext_of(e->name), "html htm xhtml")))) && have("vana-viewer")) {
+        const char *const a[] = { "vana-viewer", p, NULL };
+        run_bg(a);
+        snprintf(F.status, sizeof F.status, "Opening %s…", e->name);
+        return;
+    }
     if (e->kind == K_TEXT || e->kind == K_SCRIPT) {
         const char *const a[] = { "vana-notepad", p, NULL };
         run_bg(a);
@@ -203,17 +216,23 @@ static void open_entry(struct entry *e) {
 }
 
 /* ---------- file operations ---------- */
+/* a free name in dir for base: "photo.png", then "photo (2).png", "photo (3).png", ... */
+static void free_name(char *dst, size_t n, const char *dir, const char *base) {
+    join(dst, n, dir, base);
+    const char *dot = strrchr(base, '.');
+    if (!dot || dot == base) dot = base + strlen(base);
+    for (int i = 2; access(dst, F_OK) == 0 && i < 1000; i++) {
+        char nm[300];
+        snprintf(nm, sizeof nm, "%.*s (%d)%s", (int)(dot - base), base, i, dot);
+        join(dst, n, dir, nm);
+    }
+}
 static void paste(void) {
     if (!F.clip[0]) return;
     const char *base = strrchr(F.clip, '/');
     base = base ? base + 1 : F.clip;
     char dst[PATH_MAX];
-    join(dst, sizeof dst, F.cwd, base);
-    for (int i = 2; access(dst, F_OK) == 0 && i < 100; i++) {
-        char nm[300];
-        snprintf(nm, sizeof nm, "%s (%d)", base, i);
-        join(dst, sizeof dst, F.cwd, nm);
-    }
+    free_name(dst, sizeof dst, F.cwd, base);
     int rc;
     if (F.clip_cut) {
         if (rename(F.clip, dst) == 0) rc = 0;
@@ -473,6 +492,13 @@ static void sidebar(vui *u, cairo_t *cr, int h) {
             y += 6;
         }
         bool cur = !strcmp(F.cwd, pl[i].path);
+        double dx, dy;
+        if (vui_drop_hover(u, &dx, &dy) && dx >= 8 && dx < SIDE_W - 10 && dy >= y && dy < y + 34) cur = true;
+        if (F.nphit < 24) {
+            F.phit[F.nphit].x = 8; F.phit[F.nphit].y = y; F.phit[F.nphit].w = SIDE_W - 18; F.phit[F.nphit].h = 34;
+            snprintf(F.phit[F.nphit].path, PATH_MAX, "%s", pl[i].path);
+            F.nphit++;
+        }
         if (vui_row(u, cr, 8, y, SIDE_W - 18, 34, cur) && F.dlg == D_NONE && F.menu == M_NONE) { go(pl[i].path, true); vui_redraw(u); }
         struct entry fake = { .kind = K_DIR };
         if (pl[i].glyph >= 10) {                          /* drive glyph */
@@ -488,10 +514,71 @@ static void sidebar(vui *u, cairo_t *cr, int h) {
     }
 }
 
+/* ---------- drag and drop ---------- */
+static bool inside(double px, double py, double x, double y, double w, double h) {
+    return px >= x && px < x + w && py >= y && py < y + h;
+}
+/* files were dropped on the window: move them (same drive) or copy them (another drive) into the
+   folder under the pointer, a sidebar place, or the folder being shown */
+static void on_drop(vui *u, double x, double y, const char *uris, void *data) {
+    char target[PATH_MAX] = "";
+    for (int k = 0; k < F.nphit && !target[0]; k++)
+        if (inside(x, y, F.phit[k].x, F.phit[k].y, F.phit[k].w, F.phit[k].h)) snprintf(target, sizeof target, "%s", F.phit[k].path);
+    for (int k = 0; k < F.nhit && !target[0]; k++)
+        if (inside(x, y, F.hit[k].x, F.hit[k].y, F.hit[k].w, F.hit[k].h) && F.e[F.hit[k].i].kind == K_DIR)
+            join(target, sizeof target, F.cwd, F.e[F.hit[k].i].name);
+    if (!target[0] && inside(x, y, F.area_x, F.area_y, F.area_w, F.area_h)) snprintf(target, sizeof target, "%s", F.cwd);
+    if (!target[0] || F.dlg != D_NONE) return;
+    struct stat tst;
+    if (stat(target, &tst) || !S_ISDIR(tst.st_mode)) return;
+    int moved = 0, copied = 0, failed = 0;
+    char **lines = g_strsplit(uris, "\n", -1);
+    for (char **l = lines; *l; l++) {
+        g_strstrip(*l);
+        if (!**l || **l == '#') continue;
+        char *src = g_filename_from_uri(*l, NULL, NULL);
+        if (!src) { failed++; continue; }
+        char *dir = g_path_get_dirname(src), *base = g_path_get_basename(src);
+        size_t sl = strlen(src);
+        bool into_itself = !strncmp(target, src, sl) && (target[sl] == 0 || target[sl] == '/');
+        if (!strcmp(dir, target)) { g_free(src); g_free(dir); g_free(base); continue; }   /* already there */
+        if (into_itself) { failed++; g_free(src); g_free(dir); g_free(base); continue; }
+        char dst[PATH_MAX];
+        free_name(dst, sizeof dst, target, base);
+        /* compare the folders' devices: on overlay file systems (the live system) a file can report
+           the device of the layer it came from */
+        struct stat sst;
+        bool same_drive = stat(dir, &sst) == 0 && sst.st_dev == tst.st_dev;
+        int rc;
+        if (same_drive) {
+            rc = rename(src, dst) == 0 ? 0 : ({ const char *const a[] = { "mv", "-n", src, dst, NULL }; run_wait(a); });
+            if (!rc) moved++;
+        } else {
+            const char *const a[] = { "cp", "-a", src, dst, NULL };
+            rc = run_wait(a);
+            if (!rc) copied++;
+        }
+        if (rc) failed++;
+        g_free(src); g_free(dir); g_free(base);
+    }
+    g_strfreev(lines);
+    load();
+    const char *where = strrchr(target, '/');
+    where = where && where[1] ? where + 1 : target;
+    if (failed) snprintf(F.status, sizeof F.status, "Could not move %d item%s to %s", failed, failed == 1 ? "" : "s", where);
+    else if (moved || copied)
+        snprintf(F.status, sizeof F.status, "%s %d item%s to %s", copied ? "Copied" : "Moved", moved + copied,
+                 moved + copied == 1 ? "" : "s", where);
+    vui_redraw(u);
+}
+
 static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     vui_background(cr, w, h);
     bool modal = F.dlg != D_NONE || F.menu != M_NONE;
     int cx = SIDE_W, cw = w - SIDE_W;
+    F.nhit = F.nphit = 0;
+    double dropx = -1, dropy = -1;
+    bool dropping = vui_drop_hover(u, &dropx, &dropy);
     sidebar(u, cr, h);
 
     /* top bar */
@@ -523,6 +610,7 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
 
     /* content */
     double ay = TOP_H, ah = h - TOP_H - STATUS_H;
+    F.area_x = cx; F.area_y = ay; F.area_w = cw; F.area_h = ah;
     cairo_save(cr);
     cairo_rectangle(cr, cx, ay, cw, ah);
     cairo_clip(cr);
@@ -546,7 +634,21 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
         else { x = cx + 12 + (i % cols) * cell_w; y = ay + 10 + (i / cols) * cell_h - F.scroll; iw = cell_w - 8; ih = cell_h - 8; }
         if (y + ih < ay || y > ay + ah) continue;
         bool vis_hit = !modal && vui_hover(u, cx, ay, cw, ah);
-        if (vui_row(u, cr, x, y, iw, ih, F.sel == i) && vis_hit) { F.sel = i; item_hit = true; }
+        if (F.nhit < 512) { F.hit[F.nhit].x = x; F.hit[F.nhit].y = y; F.hit[F.nhit].w = iw; F.hit[F.nhit].h = ih; F.hit[F.nhit].i = i; F.nhit++; }
+        bool drop_here = dropping && e->kind == K_DIR && dropx >= x && dropx < x + iw && dropy >= y && dropy < y + ih;
+        if (vui_row(u, cr, x, y, iw, ih, F.sel == i || drop_here) && vis_hit) { F.sel = i; item_hit = true; }
+        if (vis_hit && vui_drag_from(u, x, y, iw, ih)) {     /* drag the file to a folder, the sidebar or another window */
+            char path[PATH_MAX];
+            join(path, sizeof path, F.cwd, e->name);
+            char *uri = g_filename_to_uri(path, NULL, NULL);
+            if (uri) {
+                char *list = g_strconcat(uri, "\r\n", NULL);
+                vui_start_drag(u, list);
+                g_free(list);
+                g_free(uri);
+            }
+            F.sel = i;
+        }
         if (vis_hit && vui_dclicked(u, x, y, iw, ih)) { open_entry(e); vui_redraw(u); cairo_restore(cr); return; }
         if (vis_hit && vui_rclicked(u, x, y, iw, ih)) {
             F.sel = i; F.menu = M_ITEM; F.menu_x = vui_mouse_x(u); F.menu_y = vui_mouse_y(u); item_hit = true;
@@ -585,6 +687,12 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
         if (vui_rclicked(u, cx, ay, cw, ah)) { F.sel = -1; F.menu = M_BG; F.menu_x = vui_mouse_x(u); F.menu_y = vui_mouse_y(u); }
     }
     cairo_restore(cr);
+    if (dropping && dropx >= cx && dropy >= ay && dropy < ay + ah) {   /* files dragged over the folder view */
+        cairo_set_source_rgba(cr, CYAN, 0.8);
+        cairo_set_line_width(cr, 2);
+        cairo_rectangle(cr, cx + 3, ay + 2, cw - 6, ah - 4);
+        cairo_stroke(cr);
+    }
     if (maxs > 0) {                                        /* scrollbar */
         double th = ah * ah / content_h, ty = ay + (ah - th) * F.scroll / maxs;
         cairo_set_source_rgba(cr, PINK, 0.6);
@@ -654,6 +762,7 @@ int main(int argc, char **argv) {
     }
     go(argc > 1 ? argv[1] : home, true);
     vui *u = vui_create("vana-files", "Files", 980, 620);
+    vui_on_drop(u, on_drop);
     vui_run(u, draw, NULL);
     return 0;
 }

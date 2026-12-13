@@ -1,4 +1,6 @@
-project('vana-browser', 'c', version : '27.0.2', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
+project('vana-browser', 'c', version : '27.0.3', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 add_project_arguments('-Wno-unused-parameter', '-Wno-missing-field-initializers', language : 'c')
 executable('vana-browser', 'browser.c', dependencies : [dependency('gtk4'), dependency('webkitgtk-6.0')], install : true)
 install_data('vana-browser.desktop', install_dir : get_option('datadir') / 'applications')
+executable('vana-viewer', 'viewer.c', dependencies : [dependency('gtk4'), dependency('webkitgtk-6.0')], install : true)
+install_data('vana-viewer.desktop', install_dir : get_option('datadir') / 'applications')

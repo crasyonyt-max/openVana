@@ -69,6 +69,14 @@ struct vui {
     bool sel_text;
     struct wl_data_source *src;         /* our own clipboard content */
     char *clip;
+    /* drag and drop (text/uri-list: files) */
+    struct wl_data_source *drag_src;    /* our running drag */
+    char *drag_data;
+    struct wl_data_offer *dnd_offer;    /* what is being dragged over our window */
+    uint32_t dnd_serial;
+    bool dnd_over;
+    double dnd_x, dnd_y;
+    void (*on_drop)(vui *u, double x, double y, const char *uris, void *data);
     int focus, slider_drag;
     bool defer_keys;                    /* a click moved the focus: hand typed keys to the new field next frame */
 
@@ -321,10 +329,13 @@ static const struct wl_seat_listener seat_listener = { .capabilities = seat_caps
 static bool is_text_mime(const char *m) {
     return !strcmp(m, "text/plain;charset=utf-8") || !strcmp(m, "text/plain") || !strcmp(m, "UTF8_STRING") || !strcmp(m, "TEXT");
 }
+/* an offer's user data holds flags: 1 = has text, 2 = has a file list */
 static void offer_offer(void *d, struct wl_data_offer *o, const char *mime) {
-    vui *u = d;
-    if (is_text_mime(mime)) wl_data_offer_set_user_data(o, (void *)1);
-    (void)u;
+    uintptr_t f = (uintptr_t)wl_data_offer_get_user_data(o);
+    if (is_text_mime(mime)) f |= 1;
+    if (!strcmp(mime, "text/uri-list")) f |= 2;
+    wl_data_offer_set_user_data(o, (void *)f);
+    (void)d;
 }
 static void offer_actions(void *d, struct wl_data_offer *o, uint32_t a) {}
 static void offer_action(void *d, struct wl_data_offer *o, uint32_t a) {}
@@ -333,33 +344,124 @@ static void dd_offer(void *d, struct wl_data_device *dd, struct wl_data_offer *o
     wl_data_offer_add_listener(o, &offer_listener, d);
     wl_data_offer_set_user_data(o, NULL);
 }
-static void dd_enter(void *d, struct wl_data_device *dd, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o) {}
-static void dd_leave(void *d, struct wl_data_device *dd) {}
-static void dd_motion(void *d, struct wl_data_device *dd, uint32_t t, wl_fixed_t x, wl_fixed_t y) {}
-static void dd_drop(void *d, struct wl_data_device *dd) {}
+static void dnd_forget(vui *u) {
+    if (u->dnd_offer && u->dnd_offer != u->sel) wl_data_offer_destroy(u->dnd_offer);
+    u->dnd_offer = NULL;
+    u->dnd_over = false;
+    u->dirty = true;
+}
+static void dd_enter(void *d, struct wl_data_device *dd, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o) {
+    vui *u = d;
+    dnd_forget(u);
+    u->dnd_offer = o;
+    u->dnd_serial = s;
+    u->dnd_x = wl_fixed_to_double(x);
+    u->dnd_y = wl_fixed_to_double(y);
+    bool files = o && ((uintptr_t)wl_data_offer_get_user_data(o) & 2) && u->on_drop;
+    u->dnd_over = files;
+    if (o) {
+        wl_data_offer_accept(o, s, files ? "text/uri-list" : NULL);
+        if (files && wl_data_offer_get_version(o) >= 3)
+            wl_data_offer_set_actions(o, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY | WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE,
+                                      WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE);
+    }
+    u->dirty = true;
+}
+static void dd_leave(void *d, struct wl_data_device *dd) { dnd_forget(d); }
+static void dd_motion(void *d, struct wl_data_device *dd, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
+    vui *u = d;
+    u->dnd_x = wl_fixed_to_double(x);
+    u->dnd_y = wl_fixed_to_double(y);
+    u->dirty = true;
+}
+static char *read_all(int fd) {
+    size_t cap = 4096, len = 0;
+    char *buf = malloc(cap);
+    struct pollfd pf = { fd, POLLIN, 0 };
+    while (poll(&pf, 1, 2000) > 0) {
+        if (len + 4096 > cap) buf = realloc(buf, cap *= 2);
+        ssize_t r = read(fd, buf + len, cap - len - 1);
+        if (r <= 0) break;
+        len += r;
+    }
+    buf[len] = 0;
+    return buf;
+}
+static void dd_drop(void *d, struct wl_data_device *dd) {
+    vui *u = d;
+    struct wl_data_offer *o = u->dnd_offer;
+    if (!o || !u->dnd_over) { dnd_forget(u); return; }
+    char *uris = NULL;
+    if (u->drag_src && u->drag_data) uris = strdup(u->drag_data);  /* dropped on ourselves: no pipe round trip */
+    else {
+        int p[2];
+        if (pipe(p) == 0) {
+            wl_data_offer_receive(o, "text/uri-list", p[1]);
+            wl_display_flush(u->dpy);
+            close(p[1]);
+            uris = read_all(p[0]);
+            close(p[0]);
+        }
+    }
+    if (wl_data_offer_get_version(o) >= 3) wl_data_offer_finish(o);
+    double x = u->dnd_x, y = u->dnd_y;
+    dnd_forget(u);
+    if (uris && *uris && u->on_drop) u->on_drop(u, x, y, uris, u->draw_data);
+    free(uris);
+}
 static void dd_selection(void *d, struct wl_data_device *dd, struct wl_data_offer *o) {
     vui *u = d;
     if (u->sel) wl_data_offer_destroy(u->sel);
     u->sel = o;
-    u->sel_text = o && wl_data_offer_get_user_data(o);
+    u->sel_text = o && ((uintptr_t)wl_data_offer_get_user_data(o) & 1);
 }
 static const struct wl_data_device_listener dd_listener = {
     .data_offer = dd_offer, .enter = dd_enter, .leave = dd_leave, .motion = dd_motion, .drop = dd_drop, .selection = dd_selection };
 static void src_target(void *d, struct wl_data_source *s, const char *m) {}
 static void src_send(void *d, struct wl_data_source *s, const char *mime, int32_t fd) {
     vui *u = d;
-    if (u->clip) {
-        size_t n = strlen(u->clip), off = 0;
-        while (off < n) { ssize_t w = write(fd, u->clip + off, n - off); if (w <= 0) break; off += w; }
+    const char *data = s == u->drag_src ? u->drag_data : u->clip;
+    if (data) {
+        size_t n = strlen(data), off = 0;
+        while (off < n) { ssize_t w = write(fd, data + off, n - off); if (w <= 0) break; off += w; }
     }
     close(fd);
 }
-static void src_cancelled(void *d, struct wl_data_source *s) {
-    vui *u = d;
+static void src_done(vui *u, struct wl_data_source *s) {
     if (u->src == s) u->src = NULL;
+    if (u->drag_src == s) { u->drag_src = NULL; free(u->drag_data); u->drag_data = NULL; u->dirty = true; }
     wl_data_source_destroy(s);
 }
-static const struct wl_data_source_listener src_listener = { .target = src_target, .send = src_send, .cancelled = src_cancelled };
+static void src_cancelled(void *d, struct wl_data_source *s) { src_done(d, s); }
+static void src_dnd_dropped(void *d, struct wl_data_source *s) {}
+static void src_dnd_finished(void *d, struct wl_data_source *s) { src_done(d, s); }
+static void src_action(void *d, struct wl_data_source *s, uint32_t a) {}
+static const struct wl_data_source_listener src_listener = { .target = src_target, .send = src_send, .cancelled = src_cancelled,
+    .dnd_drop_performed = src_dnd_dropped, .dnd_finished = src_dnd_finished, .action = src_action };
+
+void vui_start_drag(vui *u, const char *uri_list) {
+    if (!u->ddev || u->drag_src) return;
+    u->drag_data = strdup(uri_list);
+    u->drag_src = wl_data_device_manager_create_data_source(u->ddm);
+    wl_data_source_add_listener(u->drag_src, &src_listener, u);
+    wl_data_source_offer(u->drag_src, "text/uri-list");
+    if (wl_data_source_get_version(u->drag_src) >= 3)
+        wl_data_source_set_actions(u->drag_src, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY | WL_DATA_DEVICE_MANAGER_DND_ACTION_MOVE);
+    wl_data_device_start_drag(u->ddev, u->drag_src, u->surf, NULL, u->serial);
+    u->down = false;                                      /* the compositor has the pointer now */
+}
+bool vui_dragging(vui *u) { return u->drag_src != NULL; }
+bool vui_drag_from(vui *u, double x, double y, double w, double h) {
+    return u->down && !u->drag_src && x <= u->px && u->px < x + w && y <= u->py && u->py < y + h &&
+           fabs(u->mx - u->px) + fabs(u->my - u->py) > 10;
+}
+void vui_on_drop(vui *u, void (*cb)(vui *u, double x, double y, const char *uris, void *data)) { u->on_drop = cb; }
+bool vui_drop_hover(vui *u, double *x, double *y) {
+    if (!u->dnd_over) return false;
+    if (x) *x = u->dnd_x;
+    if (y) *y = u->dnd_y;
+    return true;
+}
 
 void vui_copy(vui *u, const char *text) {
     free(u->clip);
@@ -381,17 +483,8 @@ char *vui_paste(vui *u) {
     wl_data_offer_receive(u->sel, "text/plain;charset=utf-8", p[1]);
     wl_display_flush(u->dpy);
     close(p[1]);
-    size_t cap = 4096, len = 0;
-    char *buf = malloc(cap);
-    struct pollfd pf = { p[0], POLLIN, 0 };
-    while (poll(&pf, 1, 2000) > 0) {
-        if (len + 4096 > cap) buf = realloc(buf, cap *= 2);
-        ssize_t r = read(p[0], buf + len, cap - len - 1);
-        if (r <= 0) break;
-        len += r;
-    }
+    char *buf = read_all(p[0]);
     close(p[0]);
-    buf[len] = 0;
     return buf;
 }
 

@@ -628,6 +628,7 @@ static void set_hover_btn(struct vw_server *s, struct vw_view *v, int btn) {
 }
 
 static void process_motion(struct vw_server *s, uint32_t time) {
+    wlr_scene_node_set_position(&s->layer_drag->node, s->cursor->x, s->cursor->y);
     if (s->mode == CUR_MOVE) {
         view_move(s->grabbed, s->cursor->x - s->grab_x, s->cursor->y - s->grab_y);
         return;
@@ -931,6 +932,22 @@ static void request_cursor(struct wl_listener *l, void *d) {
     if (s->seat->pointer_state.focused_client == e->seat_client)
         wlr_cursor_set_surface(s->cursor, e->surface, e->hotspot_x, e->hotspot_y);
 }
+/* drag and drop between apps (files from Files into another window, ...) */
+static void request_start_drag(struct wl_listener *l, void *d) {
+    struct vw_server *s = wl_container_of(l, s, request_start_drag);
+    struct wlr_seat_request_start_drag_event *e = d;
+    if (wlr_seat_validate_pointer_grab_serial(s->seat, e->origin, e->serial))
+        wlr_seat_start_pointer_drag(s->seat, e->drag, e->serial);
+    else
+        wlr_data_source_destroy(e->drag->source);
+}
+static void start_drag(struct wl_listener *l, void *d) {
+    struct vw_server *s = wl_container_of(l, s, start_drag);
+    struct wlr_drag *drag = d;
+    if (drag->icon) wlr_scene_drag_icon_create(s->layer_drag, drag->icon);
+    wlr_scene_node_set_position(&s->layer_drag->node, s->cursor->x, s->cursor->y);
+}
+
 static void request_selection(struct wl_listener *l, void *d) {
     struct vw_server *s = wl_container_of(l, s, request_selection);
     struct wlr_seat_request_set_selection_event *e = d;
@@ -979,6 +996,7 @@ int main(int argc, char **argv) {
     s.layer_win = wlr_scene_tree_create(&s.scene->tree);
     s.layer_shell = wlr_scene_tree_create(&s.scene->tree);
     s.layer_menu = wlr_scene_tree_create(&s.scene->tree);
+    s.layer_drag = wlr_scene_tree_create(&s.scene->tree);
 
     s.new_output.notify = new_output;
     wl_signal_add(&s.backend->events.new_output, &s.new_output);
@@ -1006,6 +1024,8 @@ int main(int argc, char **argv) {
     L(s.seat->events.request_set_cursor, request_cursor);
     L(s.seat->events.request_set_selection, request_selection);
     L(s.seat->events.request_set_primary_selection, request_primary);
+    L(s.seat->events.request_start_drag, request_start_drag);
+    L(s.seat->events.start_drag, start_drag);
 #undef L
 
     const char *sock = wl_display_add_socket_auto(s.display);

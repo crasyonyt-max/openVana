@@ -53,6 +53,12 @@ A complete everyday desktop operating system, built entirely from source:
    ![Wi-Fi](docs/wifi.png)
    ![Unlock](docs/unlock.png)
 
+   Files: drag & drop (inside a window, between windows, onto folders and sidebar places;
+   moves on the same drive, copies across drives). Pictures, videos, music and web pages
+   open in their own **Viewer** window (←/→ steps through the folder, F11 full screen).
+
+   ![Viewer](docs/viewer.png)
+
 ## How the base is built
 
 The build scripts are **generated from the LFS book's XML source** (`lfs/genscripts.py`): one

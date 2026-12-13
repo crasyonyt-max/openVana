@@ -251,9 +251,11 @@ static gboolean dl_destination(WebKitDownload *d, const char *name, gpointer dat
     g_mkdir_with_parents(base, 0755);
     char *safe = g_path_get_basename(name && *name ? name : "download");
     char *path = g_build_filename(base, safe, NULL);
-    for (int i = 1; g_file_test(path, G_FILE_TEST_EXISTS) && i < 1000; i++) {
+    const char *dot = strrchr(safe, '.');                  /* "file.pdf" -> "file (2).pdf" */
+    if (!dot || dot == safe) dot = safe + strlen(safe);
+    for (int i = 2; g_file_test(path, G_FILE_TEST_EXISTS) && i < 1000; i++) {
         g_free(path);
-        char *alt = g_strdup_printf("(%d) %s", i, safe);
+        char *alt = g_strdup_printf("%.*s (%d)%s", (int)(dot - safe), safe, i, dot);
         path = g_build_filename(base, alt, NULL);
         g_free(alt);
     }

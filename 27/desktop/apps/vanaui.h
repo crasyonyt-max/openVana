@@ -35,6 +35,12 @@ bool vui_pop_key(vui *u, vui_keypress *k);                /* next unhandled key 
 double vui_mouse_x(vui *u);
 double vui_mouse_y(vui *u);
 bool vui_mouse_down(vui *u);
+/* drag and drop of files (text/uri-list, one file:// URI per line) */
+bool vui_drag_from(vui *u, double x, double y, double w, double h);   /* the mouse was pressed here and moved away */
+void vui_start_drag(vui *u, const char *uri_list);
+bool vui_dragging(vui *u);                                /* our drag is still running */
+void vui_on_drop(vui *u, void (*cb)(vui *u, double x, double y, const char *uris, void *data));
+bool vui_drop_hover(vui *u, double *x, double *y);        /* files are being dragged over the window */
 
 /* clipboard (shared with the other apps of the desktop) */
 void vui_copy(vui *u, const char *text);
