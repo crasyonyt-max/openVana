@@ -1,0 +1,10 @@
+# Wine Mono — .NET for Windows programs in Wine
+version=10.4.1
+source=https://dl.winehq.org/wine/wine-mono/10.4.1/wine-mono-10.4.1-x86.tar.xz
+md5=c2c9d625f452a41e2bce3d93d5b48962
+depends="wine"
+description="Wine's .NET runtime"
+build() {
+    mkdir -p /usr/share/wine/mono
+    cp -a . /usr/share/wine/mono/wine-mono-10.4.1
+}

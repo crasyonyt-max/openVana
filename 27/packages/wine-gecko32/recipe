@@ -1,0 +1,10 @@
+# Wine Gecko (32-bit) — HTML engine for 32-bit Windows programs in Wine
+version=2.47.4
+source=https://dl.winehq.org/wine/wine-gecko/2.47.4/wine-gecko-2.47.4-x86.tar.xz
+md5=aede9175f83c4c0da3dc430f9dd46a0f
+depends="wine"
+description="Wine's HTML engine (32-bit)"
+build() {
+    mkdir -p /usr/share/wine/gecko
+    cp -a . /usr/share/wine/gecko/wine-gecko-2.47.4-x86
+}

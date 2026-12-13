@@ -1,0 +1,11 @@
+# GStreamer FFmpeg plugin: H.264, VP9, AV1, AAC, Opus decoding
+version=1.28.10
+source=https://gstreamer.freedesktop.org/src/gst-libav/gst-libav-1.28.10.tar.xz
+md5=de61ed46642915f47c1fd5df6f25c975
+depends="gst-plugins-base ffmpeg"
+description="GStreamer plugin for FFmpeg"
+build() {
+    meson setup build --prefix=/usr --buildtype=release --wrap-mode=nodownload -D tests=disabled -D doc=disabled
+    ninja -C build
+    ninja -C build install
+}

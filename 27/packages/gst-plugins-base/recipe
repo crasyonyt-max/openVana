@@ -1,0 +1,14 @@
+# GStreamer base plugins: playback, ALSA output, video/audio conversion, OpenGL (Wayland/EGL)
+version=1.28.10
+source=https://gstreamer.freedesktop.org/src/gst-plugins-base/gst-plugins-base-1.28.10.tar.xz
+md5=94b0f812465bec59eecb8d51b4136a35
+depends="gstreamer alsa-lib mesa wayland wayland-protocols libdrm libjpeg-turbo libpng"
+description="GStreamer base plugins"
+build() {
+    meson setup build --prefix=/usr --buildtype=release --wrap-mode=nodownload \
+        -D tests=disabled -D examples=disabled -D doc=disabled -D introspection=disabled \
+        -D x11=disabled -D xvideo=disabled -D xshm=disabled -D xi=disabled -D cdparanoia=disabled -D libvisual=disabled \
+        -D gl=enabled -D gl_api=opengl,gles2 -D gl_platform=egl -D gl_winsys=wayland,egl,gbm -D alsa=enabled
+    ninja -C build
+    ninja -C build install
+}

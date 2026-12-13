@@ -1,2 +1,2 @@
-# openVana 27 stage 4: apps — Wine, Vana Browser (WebKitGTK) and what they need
-lld wine ca-certificates webkitgtk vana-browser
+# openVana 27 stage 4: apps — Wine (with Mono/Gecko), Wi-Fi, Vana Browser (WebKitGTK + GStreamer) and what they need
+lld wine wine-mono wine-gecko32 wine-gecko iwd ca-certificates nasm ffmpeg gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav webkitgtk vana-browser

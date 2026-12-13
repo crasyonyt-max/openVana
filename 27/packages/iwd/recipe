@@ -1,0 +1,20 @@
+# iwd — Wi-Fi daemon (Settings and the quick settings connect through it)
+version=3.12
+source=https://www.kernel.org/pub/linux/network/wireless/iwd-3.12.tar.xz
+md5=13651949a013bc47be0483d888e4f558
+depends=""
+description="Wi-Fi daemon"
+build() {
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --libexecdir=/usr/libexec \
+                --disable-manual-pages --enable-wired=no
+    make -j4
+    make install
+    # iwd gets the address itself (DHCP) and hands DNS servers to systemd-resolved
+    mkdir -p /etc/iwd
+    printf '[General]\nEnableNetworkConfiguration=true\n\n[Network]\nNameResolvingService=systemd\n' > /etc/iwd/main.conf
+    # people in the wheel group may control Wi-Fi (the root-only default would need a password every time)
+    sed -i 's|<policy group="netdev">|<policy group="wheel">|' /usr/share/dbus-1/system.d/iwd-dbus.conf
+}
+post_install() {
+    systemctl enable iwd.service 2>/dev/null || true
+}

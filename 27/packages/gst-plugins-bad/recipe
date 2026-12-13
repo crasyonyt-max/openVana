@@ -1,0 +1,13 @@
+# GStreamer bad plugins: only what WebKit needs (MPEG-TS library, video parsers)
+version=1.28.10
+source=https://gstreamer.freedesktop.org/src/gst-plugins-bad/gst-plugins-bad-1.28.10.tar.xz
+md5=cc59e78a5b99e1ffd1f099234c4ba04e
+depends="gst-plugins-base"
+description="GStreamer bad plugins (selection)"
+build() {
+    meson setup build --prefix=/usr --buildtype=release --wrap-mode=nodownload -D auto_features=disabled \
+        -D tests=disabled -D examples=disabled -D doc=disabled -D introspection=disabled \
+        -D videoparsers=enabled -D mpegtsdemux=enabled -D codecalpha=enabled -D jpegformat=enabled
+    ninja -C build
+    ninja -C build install
+}

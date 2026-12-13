@@ -23,6 +23,9 @@ jobs:
     env:
       LFS: /mnt/lfs
     steps:
+      - name: Start time
+        run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
 
       - name: Build host (LFS requirements)
@@ -74,9 +77,12 @@ jobs:
           key: vpm-repo-${{ hashFiles('27/packages/**', '27/lfs/**', '27/desktop/**') }}
           restore-keys: vpm-repo-
 
+      # stops in time for "Save packages" to run when the job would hit its time limit
+      # (the first WebKit build alone takes hours: the next run continues where this one stopped)
       - name: Build packages
         run: |
-          sudo LFS=$LFS REPO=/mnt/repo ./27/packages/build-pkg.sh $(grep -hv "^#" 27/packages/stage2.list 27/packages/stage3.list 27/packages/stage4.list) \
+          left=$(( 325 * 60 - ($(date +%s) - JOB_START) ))
+          sudo timeout -k 60 "${left}s" env LFS=$LFS REPO=/mnt/repo ./27/packages/build-pkg.sh $(grep -hv "^#" 27/packages/stage2.list 27/packages/stage3.list 27/packages/stage4.list) \
             || echo "PKG_FAILED=1" >> "$GITHUB_ENV"
 
       # saved even when a package failed, so finished packages (LLVM: ~2 h) are never built twice
@@ -92,9 +98,6 @@ jobs:
 
       - name: VanaKernel 27
         run: sudo LFS=$LFS OUT=/mnt/out ./27/build.sh kernel
-
-      - name: ISO
-        run: sudo LFS=$LFS OUT=/mnt/out ./27/build.sh iso
 
       - name: Publish vpm package source
         env:

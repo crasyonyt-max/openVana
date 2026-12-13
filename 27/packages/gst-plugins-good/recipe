@@ -1,0 +1,13 @@
+# GStreamer good plugins: MP4/WebM demuxers, RTP, auto audio/video sinks
+version=1.28.10
+source=https://gstreamer.freedesktop.org/src/gst-plugins-good/gst-plugins-good-1.28.10.tar.xz
+md5=048533c2ab5ce85c114d3353c2dc1275
+depends="gst-plugins-base"
+description="GStreamer good plugins"
+build() {
+    meson setup build --prefix=/usr --buildtype=release --wrap-mode=nodownload \
+        -D tests=disabled -D examples=disabled -D doc=disabled \
+        -D qt5=disabled -D qt6=disabled -D ximagesrc=disabled -D v4l2=disabled -D rpicamsrc=disabled
+    ninja -C build
+    ninja -C build install
+}

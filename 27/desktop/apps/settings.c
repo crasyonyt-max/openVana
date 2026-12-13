@@ -2,7 +2,8 @@
 /* openVana 27 — Settings (vana-settings).
  * Pages: System (about + computer name), Sound, Keyboard, Date & time, Network, Users, Updates.
  * Changes to the system (/etc) need administrator rights: in the live system the desktop runs
- * as root; otherwise the page says so. */
+ * as root; otherwise "Unlock" asks for the password once and the changes run through sudo
+ * (members of the wheel group). Wi-Fi goes through iwd (busctl to list, iwctl to connect). */
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -64,6 +65,15 @@ static struct {
     /* users */
     char pw1[128], pw2[128], newuser[32], newpw[128];
     bool newadmin;
+    /* administrator rights through sudo (not root) */
+    bool unlocked, unlocking;
+    char adminpw[128];
+    /* Wi-Fi (iwd) */
+    bool have_iwd;
+    char wdev[32];
+    struct { char path[128], name[64], type[16]; int dbm; bool connected, known; } nets[32];
+    int nnets, wsel;
+    char wpass[128];
 } S;
 
 static void say(bool err, const char *fmt, ...) {
@@ -119,7 +129,101 @@ static bool read_line(const char *path, const char *key, char *out, size_t n) {
     fclose(f);
     return ok;
 }
-static bool admin(void) { return geteuid() == 0; }
+static bool is_root(void) { return geteuid() == 0; }
+static bool admin(void) { return is_root() || S.unlocked; }
+#define LOCKED_MSG "Click \"Unlock\" at the top right first."
+/* run a command with administrator rights: directly as root, otherwise through sudo with the
+   password from the Unlock prompt (sudo reads it from the first line of stdin) */
+static int prun(const char *const argv[], const char *input) {
+    if (is_root()) return run(argv, input);
+    const char *a[24] = { "sudo", "-S", "-p", "", "--" };
+    int n = 5;
+    for (int i = 0; argv[i] && n < 23; i++) a[n++] = argv[i];
+    a[n] = NULL;
+    size_t len = strlen(S.adminpw) + (input ? strlen(input) : 0) + 2;
+    char *in = malloc(len);
+    if (!in) return 1;
+    snprintf(in, len, "%s\n%s", S.adminpw, input ? input : "");
+    int r = run(a, in);
+    explicit_bzero(in, len);
+    free(in);
+    return r;
+}
+/* run a command and keep its output (stdout) */
+static bool capture(const char *const argv[], char *out, size_t n) {
+    int fd[2];
+    if (pipe(fd)) return false;
+    pid_t p = fork();
+    if (p == 0) {
+        dup2(fd[1], 1); close(fd[0]); close(fd[1]);
+        int devnull = open("/dev/null", O_WRONLY);
+        if (devnull >= 0) dup2(devnull, 2);
+        execvp(argv[0], (char *const *)argv);
+        _exit(127);
+    }
+    close(fd[1]);
+    size_t got = 0;
+    ssize_t r;
+    while (got + 1 < n && (r = read(fd[0], out + got, n - 1 - got)) > 0) got += r;
+    out[got] = 0;
+    close(fd[0]);
+    int st = 1;
+    if (p > 0) waitpid(p, &st, 0);
+    return WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+
+/* ---------- Wi-Fi through iwd ---------- */
+static bool iwd_prop(const char *path, const char *iface, const char *prop, char *out, size_t n) {
+    char full[64], buf[512];
+    snprintf(full, sizeof full, "net.connman.iwd.%s", iface);
+    const char *const a[] = { "busctl", "get-property", "net.connman.iwd", path, full, prop, NULL };
+    if (!capture(a, buf, sizeof buf)) return false;
+    buf[strcspn(buf, "\n")] = 0;
+    char *v = strchr(buf, ' ');                           /* 's "name"', 'b true', 'o "/path"' */
+    if (!v) return false;
+    v++;
+    if (*v == '"') { v++; size_t l = strlen(v); if (l && v[l - 1] == '"') v[l - 1] = 0; }
+    snprintf(out, n, "%s", v);
+    return true;
+}
+static void load_wifi(void) {
+    S.have_iwd = false;
+    S.nnets = 0;
+    static char buf[65536];
+    const char *const t[] = { "busctl", "tree", "--list", "net.connman.iwd", NULL };
+    if (!capture(t, buf, sizeof buf)) return;
+    char station[128] = "";
+    for (char *l = strtok(buf, "\n"); l; l = strtok(NULL, "\n")) {
+        int a, b, len = 0;
+        char tmp[32];
+        if (sscanf(l, "/net/connman/iwd/%d/%d%n", &a, &b, &len) == 2 && l[len] == 0 &&
+            iwd_prop(l, "Station", "State", tmp, sizeof tmp)) {
+            snprintf(station, sizeof station, "%s", l);
+            break;
+        }
+    }
+    S.have_iwd = true;
+    if (!station[0] || !iwd_prop(station, "Device", "Name", S.wdev, sizeof S.wdev)) { S.wdev[0] = 0; return; }
+    const char *const g[] = { "busctl", "call", "net.connman.iwd", station, "net.connman.iwd.Station", "GetOrderedNetworks", NULL };
+    if (!capture(g, buf, sizeof buf)) return;
+    char *q = strchr(buf, ' ');                           /* a(on) N "path" dbm*100 "path" ... */
+    if (q) q = strchr(q + 1, ' ');
+    while (q && S.nnets < 32) {
+        char *p1 = strchr(q, '"'); if (!p1) break;
+        char *p2 = strchr(p1 + 1, '"'); if (!p2) break;
+        *p2 = 0;
+        int i = S.nnets;
+        snprintf(S.nets[i].path, sizeof S.nets[i].path, "%s", p1 + 1);
+        S.nets[i].dbm = atoi(p2 + 1) / 100;
+        q = strchr(p2 + 2, ' ');
+        char v[128];
+        if (!iwd_prop(S.nets[i].path, "Network", "Name", S.nets[i].name, sizeof S.nets[i].name)) continue;
+        if (!iwd_prop(S.nets[i].path, "Network", "Type", S.nets[i].type, sizeof S.nets[i].type)) S.nets[i].type[0] = 0;
+        S.nets[i].connected = iwd_prop(S.nets[i].path, "Network", "Connected", v, sizeof v) && !strcmp(v, "true");
+        S.nets[i].known = iwd_prop(S.nets[i].path, "Network", "KnownNetwork", v, sizeof v) && strcmp(v, "/");
+        S.nnets++;
+    }
+}
 
 /* ---------- loading ---------- */
 static void load_system(void) {
@@ -193,6 +297,7 @@ static void load_page(enum page p) {
     if (p == P_SOUND) load_sound();
     if (p == P_KEYBOARD) load_keyboard();
     if (p == P_TIME) load_time();
+    if (p == P_NETWORK) { S.wsel = -1; load_wifi(); }
 }
 
 /* ---------- pages ---------- */
@@ -227,12 +332,15 @@ static void page_system(vui *u, cairo_t *cr, double x, double y, double w, doubl
         bool valid = S.hostbuf[0] != 0;
         for (char *c = S.hostbuf; *c; c++) if (!isalnum((unsigned char)*c) && *c != '-') valid = false;
         if (!valid) say(true, "Use only letters, digits and '-'.");
-        else if (!admin()) say(true, "Changing the computer name needs administrator rights.");
+        else if (!admin()) say(true, LOCKED_MSG);
         else {
             const char *const a[] = { "hostnamectl", "set-hostname", S.hostbuf, NULL };
-            if (run(a, NULL)) {
-                FILE *f = fopen("/etc/hostname", "w");
-                if (f) { fprintf(f, "%s\n", S.hostbuf); fclose(f); sethostname(S.hostbuf, strlen(S.hostbuf)); }
+            if (prun(a, NULL)) {
+                char line[80];
+                snprintf(line, sizeof line, "%s\n", S.hostbuf);
+                const char *const w[] = { "tee", "/etc/hostname", NULL };
+                const char *const h[] = { "hostname", S.hostbuf, NULL };
+                if (!prun(w, line)) prun(h, NULL);
             }
             load_system();
             say(false, "Computer name is now \"%s\".", S.host);
@@ -273,17 +381,17 @@ static void page_keyboard(vui *u, cairo_t *cr, double x, double y, double w, dou
     for (int i = 0; i < NLAYOUTS; i++) {
         double cx = x + (i % cols) * cw, cy = y + 30 + (i / cols) * rh;
         if (vui_row(u, cr, cx, cy, cw - 8, rh - 4, S.layout == i)) {
-            if (!admin()) say(true, "Changing the keyboard layout needs administrator rights.");
+            if (!admin()) say(true, LOCKED_MSG);
             else {
-                S.layout = i;
-                FILE *f = fopen("/etc/vconsole.conf", "w");
-                if (f) {
-                    fprintf(f, "KEYMAP=%s\nXKBLAYOUT=%s\n", layouts[i].keymap, layouts[i].xkb);
-                    fclose(f);
+                char conf[128];
+                snprintf(conf, sizeof conf, "KEYMAP=%s\nXKBLAYOUT=%s\n", layouts[i].keymap, layouts[i].xkb);
+                const char *const w[] = { "tee", "/etc/vconsole.conf", NULL };
+                if (prun(w, conf) == 0) {
+                    S.layout = i;
                     const char *const a[] = { "loadkeys", layouts[i].keymap, NULL };
-                    run(a, NULL);
+                    prun(a, NULL);
                     say(false, "%s is set. The desktop uses it from the next login (log out and in again).", layouts[i].label);
-                } else say(true, "Could not write /etc/vconsole.conf: %s", strerror(errno));
+                } else say(true, "Could not write /etc/vconsole.conf.");
             }
         }
         text(cr, layouts[i].label, "DejaVu Sans 13px", cx + 16, cy + (rh - 4) / 2, cw - 30, 1, 1, 1, 0.95, 0);
@@ -306,10 +414,10 @@ static void page_time(vui *u, cairo_t *cr, double x, double y, double w, double 
     text(cr, "Set time automatically (internet)", "DejaVu Sans 13px", x + w - 340, y + 46, 260, 1, 1, 1, 0.9, 0);
     bool ntp = S.ntp;
     if (vui_toggle(u, cr, x + w - 76, y + 33, &ntp)) {
-        if (!admin()) say(true, "Needs administrator rights.");
+        if (!admin()) say(true, LOCKED_MSG);
         else {
             const char *const a[] = { "timedatectl", "set-ntp", ntp ? "true" : "false", NULL };
-            if (run(a, NULL) == 0) S.ntp = ntp; else say(true, "Could not change automatic time.");
+            if (prun(a, NULL) == 0) S.ntp = ntp; else say(true, "Could not change automatic time.");
         }
     }
     double ly = y + 130;
@@ -329,14 +437,14 @@ static void page_time(vui *u, cairo_t *cr, double x, double y, double w, double 
         shown++;
         if (ry + rh < lt || ry > lt + lh) continue;
         if (vui_row(u, cr, x, ry, w - 10, rh, !strcmp(S.zones[i], S.tz))) {
-            if (!admin()) say(true, "Changing the time zone needs administrator rights.");
+            if (!admin()) say(true, LOCKED_MSG);
             else {
                 const char *const a[] = { "timedatectl", "set-timezone", S.zones[i], NULL };
-                if (run(a, NULL)) {
+                if (prun(a, NULL)) {
                     char target[128];
                     snprintf(target, sizeof target, "/usr/share/zoneinfo/%s", S.zones[i]);
-                    unlink("/etc/localtime");
-                    if (symlink(target, "/etc/localtime")) {}
+                    const char *const l[] = { "ln", "-sf", target, "/etc/localtime", NULL };
+                    prun(l, NULL);
                 }
                 snprintf(S.tz, sizeof S.tz, "%s", S.zones[i]);
                 setenv("TZ", S.tz, 1);
@@ -393,8 +501,77 @@ static void page_network(vui *u, cairo_t *cr, double x, double y, double w, doub
     }
     if (ifa) freeifaddrs(ifa);
     if (!ns) text(cr, "No network adapter found.", "DejaVu Sans Oblique 13px", x + 8, ry + 10, 0, 1, 1, 1, 0.7, 0);
-    vui_wrap(cr, "Wired networks connect automatically. Choosing Wi-Fi networks here comes in a later update.",
-             x + 8, ry + 8, w - 16, 2, 0.6);
+    ry += 6;
+    if (!S.have_iwd || !S.wdev[0]) {
+        vui_wrap(cr, S.have_iwd ? "Wired networks connect automatically. No Wi-Fi adapter was found."
+                                : "Wired networks connect automatically. The Wi-Fi service (iwd) is not running.",
+                 x + 8, ry, w - 16, 2, 0.6);
+        return;
+    }
+    text(cr, "Wi-Fi networks", "DejaVu Sans Bold 14px", x + 8, ry + 12, 0, 1, 1, 1, 1, 0);
+    if (vui_button(u, cr, x + w - 120, ry - 4, 120, 32, "Scan", VUI_NORMAL)) {
+        const char *const a[] = { "iwctl", "station", S.wdev, "scan", NULL };
+        run(a, NULL);
+        usleep(3000000);                                  /* a scan takes a few seconds */
+        load_wifi();
+        S.wsel = -1;
+    }
+    ry += 38;
+    double lh = y + h - ry, rh = 40;
+    if (!S.nnets) text(cr, "No networks found yet. Click Scan.", "DejaVu Sans Oblique 13px", x + 8, ry + 12, 0, 1, 1, 1, 0.7, 0);
+    for (int k = 0; k < S.nnets && ry + rh <= y + h; k++) {
+        bool sel = S.wsel == k;
+        double rhk = sel && !S.nets[k].connected ? rh + 50 : rh;
+        if (vui_row(u, cr, x, ry, w, rh - 4, sel || S.nets[k].connected)) {
+            S.wsel = sel ? -1 : k;
+            S.wpass[0] = 0;
+            vui_focus(u, 0);
+        }
+        /* signal: four bars */
+        int bars = S.nets[k].dbm >= -55 ? 4 : S.nets[k].dbm >= -67 ? 3 : S.nets[k].dbm >= -78 ? 2 : 1;
+        for (int b = 0; b < 4; b++) {
+            cairo_rectangle(cr, x + 16 + b * 5, ry + 24 - b * 4, 3, 4 + b * 4);
+            if (b < bars) cairo_set_source_rgb(cr, CYAN); else cairo_set_source_rgba(cr, 1, 1, 1, 0.2);
+            cairo_fill(cr);
+        }
+        text(cr, S.nets[k].name, "DejaVu Sans Bold 13px", x + 48, ry + 18, w - 300, 1, 1, 1, 1, 0);
+        const char *sec = !strcmp(S.nets[k].type, "open") ? "Open" : !strcmp(S.nets[k].type, "8021x") ? "Enterprise" : "Secured";
+        char info[64];
+        snprintf(info, sizeof info, "%s%s", S.nets[k].connected ? "Connected · " : S.nets[k].known ? "Saved · " : "", sec);
+        text(cr, info, "DejaVu Sans 12px", x + w - 230, ry + 18, 220, S.nets[k].connected ? 0.3 : 1, 1, S.nets[k].connected ? 0.6 : 1, 0.8, 0);
+        if (sel) {
+            double by = ry + rh;
+            bool go = false;
+            if (S.nets[k].connected) {
+                if (vui_button(u, cr, x + w - 150, ry + 2, 140, 32, "Disconnect", VUI_NORMAL)) {
+                    const char *const a[] = { "iwctl", "station", S.wdev, "disconnect", NULL };
+                    if (run(a, NULL)) say(true, "Could not disconnect."); else say(false, "Disconnected from %s.", S.nets[k].name);
+                    load_wifi();
+                    S.wsel = -1;
+                }
+            } else if (!strcmp(S.nets[k].type, "psk") && !S.nets[k].known) {
+                go = vui_entry(u, cr, 60, x + 48, by, w - 220, 38, S.wpass, sizeof S.wpass, "Wi-Fi password", true);
+                go |= vui_button(u, cr, x + w - 160, by, 160, 38, "Connect", VUI_PRIMARY);
+            } else {
+                go = vui_button(u, cr, x + 48, by, 160, 38, "Connect", VUI_PRIMARY);
+            }
+            if (go && !strcmp(S.nets[k].type, "8021x")) say(true, "Enterprise networks are not supported here yet.");
+            else if (go) {
+                char name[64];
+                snprintf(name, sizeof name, "%s", S.nets[k].name);
+                const char *const a[] = { "iwctl", "--dont-ask", "--passphrase", S.wpass, "station", S.wdev, "connect", name, NULL };
+                const char *const b[] = { "iwctl", "--dont-ask", "station", S.wdev, "connect", name, NULL };
+                int r = run(S.wpass[0] ? a : b, NULL);
+                explicit_bzero(S.wpass, sizeof S.wpass);
+                if (r) say(true, "Could not connect to %s. Is the password right?", name);
+                else say(false, "Connected to %s.", name);
+                load_wifi();
+                S.wsel = -1;
+            }
+        }
+        ry += rhk;
+    }
+    (void)lh;
 }
 
 static void page_users(vui *u, cairo_t *cr, double x, double y, double w, double h) {
@@ -419,12 +596,12 @@ static void page_users(vui *u, cairo_t *cr, double x, double y, double w, double
     vui_entry(u, cr, 51, x + 258, ry, 240, 38, S.pw2, sizeof S.pw2, "Repeat password", true);
     if (vui_button(u, cr, x + 508, ry, 110, 38, "Change", VUI_PRIMARY)) {
         if (!S.pw1[0] || strcmp(S.pw1, S.pw2)) say(true, "The passwords are empty or do not match.");
-        else if (!admin()) say(true, "Use the passwd command in the terminal to change it.");
+        else if (!admin()) say(true, LOCKED_MSG " (Or use the passwd command in a terminal.)");
         else {
             char line[256];
             snprintf(line, sizeof line, "%s:%s\n", me ? me->pw_name : "root", S.pw1);
             const char *const a[] = { "chpasswd", NULL };
-            if (run(a, line)) say(true, "Could not change the password.");
+            if (prun(a, line)) say(true, "Could not change the password.");
             else say(false, "Password changed. The lock screen uses it from now on.");
             explicit_bzero(line, sizeof line);
         }
@@ -443,16 +620,16 @@ static void page_users(vui *u, cairo_t *cr, double x, double y, double w, double
         for (char *c = S.newuser; *c; c++) if (!islower((unsigned char)*c) && !isdigit((unsigned char)*c) && *c != '-' && *c != '_') valid = false;
         if (!valid) say(true, "User names use small letters, digits, '-' and '_', starting with a letter.");
         else if (!S.newpw[0]) say(true, "Choose a password.");
-        else if (!admin()) say(true, "Adding people needs administrator rights.");
+        else if (!admin()) say(true, LOCKED_MSG);
         else {
             const char *const a1[] = { "useradd", "-m", "-G", S.newadmin ? "wheel,audio,video,input,seat" : "audio,video,input,seat",
                                        "-s", "/bin/bash", S.newuser, NULL };
-            if (run(a1, NULL)) say(true, "Could not add %s (does the name exist already?).", S.newuser);
+            if (prun(a1, NULL)) say(true, "Could not add %s (does the name exist already?).", S.newuser);
             else {
                 char line[256];
                 snprintf(line, sizeof line, "%s:%s\n", S.newuser, S.newpw);
                 const char *const a2[] = { "chpasswd", NULL };
-                run(a2, line);
+                prun(a2, line);
                 explicit_bzero(line, sizeof line);
                 say(false, "%s can now log in.", S.newuser);
                 S.newuser[0] = 0;
@@ -527,6 +704,27 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     }
     double x = NAV_W + 32, y = 28, cw = w - NAV_W - 64;
     vui_heading(cr, page_names[S.page], x, y + 6);
+    /* Unlock: pages that change the system ask for the administrator password once */
+    bool needs_admin = S.page == P_SYSTEM || S.page == P_KEYBOARD || S.page == P_TIME || S.page == P_USERS;
+    if (needs_admin && !is_root()) {
+        if (S.unlocked) text(cr, "Unlocked", "DejaVu Sans Bold 12px", x + cw - 90, y + 6, 90, 0.3, 1, 0.6, 1, 0);
+        else if (!S.unlocking) {
+            if (vui_button(u, cr, x + cw - 120, y - 12, 120, 34, "Unlock", VUI_PRIMARY)) { S.unlocking = true; vui_focus(u, 70); }
+        } else {
+            bool go = vui_entry(u, cr, 70, x + cw - 380, y - 12, 250, 34, S.adminpw, sizeof S.adminpw, "Your password", true);
+            go |= vui_button(u, cr, x + cw - 120, y - 12, 120, 34, "OK", VUI_PRIMARY);
+            if (vui_key(u, XKB_KEY_Escape)) { S.unlocking = false; explicit_bzero(S.adminpw, sizeof S.adminpw); }
+            else if (go) {
+                char in[140];
+                snprintf(in, sizeof in, "%s\n", S.adminpw);
+                const char *const v[] = { "sudo", "-S", "-k", "-p", "", "-v", NULL };   /* -k: really check it */
+                int r = run(v, in);
+                explicit_bzero(in, sizeof in);
+                if (r == 0) { S.unlocked = true; S.unlocking = false; say(false, "Unlocked. You can change system settings now."); }
+                else { explicit_bzero(S.adminpw, sizeof S.adminpw); say(true, "Wrong password, or your account is not an administrator."); }
+            }
+        }
+    }
     y += 40;
     double ch = h - y - 60;
     switch (S.page) {
@@ -558,5 +756,6 @@ int main(int argc, char **argv) {
     vui *u = vui_create("vana-settings", "Settings", 960, 640);
     vui_every(u, 30000);                                   /* keep the clock on the time page fresh */
     vui_run(u, draw, NULL);
+    explicit_bzero(S.adminpw, sizeof S.adminpw);
     return 0;
 }

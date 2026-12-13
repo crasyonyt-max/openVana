@@ -1,0 +1,12 @@
+# FFmpeg — audio and video codecs (H.264, VP9, AV1, AAC, Opus, ...) for the browser and GStreamer
+version=8.1.4
+source=https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+md5=10298625b0763757599255363afa890f
+depends="nasm alsa-lib"
+description="Audio and video codec library and tools"
+build() {
+    ./configure --prefix=/usr --enable-gpl --enable-version3 --enable-shared --disable-static \
+                --disable-debug --disable-doc --disable-xlib --disable-libxcb
+    make -j4
+    make install
+}

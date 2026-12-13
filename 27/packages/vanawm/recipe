@@ -1,5 +1,5 @@
 # vanawm — the openVana 27 desktop: window manager, taskbar, start menu, wallpaper (own code: desktop/vanawm)
-version=27.0.3
+version=27.0.4
 source=local:desktop/vanawm
 depends="wlroots cairo pango dejavu-fonts foot alsa-lib alsa-utils"
 description="openVana 27 desktop (window manager, taskbar, start menu, quick settings, notifications, lock screen, boot animation)"
