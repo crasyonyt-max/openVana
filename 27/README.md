@@ -41,8 +41,17 @@ A complete everyday desktop operating system, built entirely from source:
    ![Notepad](docs/notepad.png)
    ![Wine](docs/wine.png)
 
-   Not included yet: video and audio in the browser (no GStreamer), and Wine Mono/Gecko
-   (.NET programs and Wine's built-in HTML engine).
+   Video and audio in the browser come from GStreamer and FFmpeg (no DRM sites like Netflix).
+   Wine includes Mono and Gecko, so .NET programs run; `.exe` files open from Files.
+
+   ![Video in Vana Browser](docs/video.png)
+   ![.NET program in Wine](docs/dotnet.png)
+   ![.exe from Files](docs/files-exe.png)
+7. **Polish:** Wi-Fi in Settings (iwd), "Unlock" for system settings (password, through sudo),
+   Settings tabs sorted by use. *Done (tested in a VM with simulated Wi-Fi).*
+
+   ![Wi-Fi](docs/wifi.png)
+   ![Unlock](docs/unlock.png)
 
 ## How the base is built
 

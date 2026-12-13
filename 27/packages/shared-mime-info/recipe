@@ -1,0 +1,14 @@
+# shared-mime-info — file type database (the browser and Files recognise local files with it)
+version=2.4
+source=https://gitlab.freedesktop.org/xdg/shared-mime-info/-/archive/2.4/shared-mime-info-2.4.tar.gz
+md5=aac56db912b7b12a04fb0018e28f2f36
+depends="glib2 libxml2"
+description="File type database"
+build() {
+    meson setup build --prefix=/usr --buildtype=release -D update-mimedb=false -D build-tests=false -D build-translations=false
+    ninja -C build
+    ninja -C build install
+}
+post_install() {
+    update-mime-database /usr/share/mime
+}

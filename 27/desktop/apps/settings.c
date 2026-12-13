@@ -469,7 +469,9 @@ static void page_network(vui *u, cairo_t *cr, double x, double y, double w, doub
     int ns = 0;
     double ry = y;
     for (i = ifa; i; i = i->ifa_next) {
-        if (!i->ifa_name || !strcmp(i->ifa_name, "lo") || !strncmp(i->ifa_name, "ifb", 3) || !strncmp(i->ifa_name, "dummy", 5) || !strncmp(i->ifa_name, "veth", 4) || !strncmp(i->ifa_name, "docker", 6)) continue;
+        if (!i->ifa_name || !strcmp(i->ifa_name, "lo") || !strncmp(i->ifa_name, "ifb", 3) || !strncmp(i->ifa_name, "dummy", 5) || !strncmp(i->ifa_name, "veth", 4) || !strncmp(i->ifa_name, "docker", 6) ||
+            !strncmp(i->ifa_name, "sit", 3) || !strncmp(i->ifa_name, "hwsim", 5) || !strncmp(i->ifa_name, "tun", 3) ||
+            !strncmp(i->ifa_name, "wl", 2)) continue;           /* Wi-Fi has its own list below */
         bool dup = false;
         for (int k = 0; k < ns; k++) if (!strcmp(seen[k], i->ifa_name)) dup = true;
         if (dup || ns >= 16) continue;
@@ -489,18 +491,18 @@ static void page_network(vui *u, cairo_t *cr, double x, double y, double w, doub
             }
         }
         bool wifi = !strncmp(i->ifa_name, "wl", 2);
-        vui_panel(cr, x, ry, w, 84, 12);
-        text(cr, wifi ? "Wi-Fi" : "Wired network", "DejaVu Sans Bold 14px", x + 24, ry + 26, 0, 1, 1, 1, 1, 0);
-        text(cr, i->ifa_name, "DejaVu Sans 11px", x + 170, ry + 27, 0, 1, 1, 1, 0.5, 0);
-        cairo_arc(cr, x + w - 120, ry + 26, 6, 0, 6.3);
+        vui_panel(cr, x, ry, w, 62, 10);
+        text(cr, wifi ? "Wi-Fi" : "Wired network", "DejaVu Sans Bold 14px", x + 24, ry + 20, 0, 1, 1, 1, 1, 0);
+        text(cr, i->ifa_name, "DejaVu Sans 11px", x + 170, ry + 21, 0, 1, 1, 1, 0.5, 0);
+        cairo_arc(cr, x + w - 120, ry + 20, 6, 0, 6.3);
         if (up) cairo_set_source_rgb(cr, 0.3, 1, 0.6); else cairo_set_source_rgba(cr, 1, 1, 1, 0.3);
         cairo_fill(cr);
-        text(cr, up ? "Connected" : "Not connected", "DejaVu Sans 12px", x + w - 106, ry + 26, 100, 1, 1, 1, 0.9, 0);
-        text(cr, addrs[0] ? addrs : "No address", "DejaVu Sans 12px", x + 24, ry + 58, w - 48, CYAN, 0.9, 0);
-        ry += 96;
+        text(cr, up ? "Connected" : "Not connected", "DejaVu Sans 12px", x + w - 106, ry + 20, 100, 1, 1, 1, 0.9, 0);
+        text(cr, addrs[0] ? addrs : "No address", "DejaVu Sans 12px", x + 24, ry + 44, w - 48, CYAN, 0.9, 0);
+        ry += 72;
     }
     if (ifa) freeifaddrs(ifa);
-    if (!ns) text(cr, "No network adapter found.", "DejaVu Sans Oblique 13px", x + 8, ry + 10, 0, 1, 1, 1, 0.7, 0);
+    if (!ns && !S.wdev[0]) text(cr, "No network adapter found.", "DejaVu Sans Oblique 13px", x + 8, ry + 10, 0, 1, 1, 1, 0.7, 0);
     ry += 6;
     if (!S.have_iwd || !S.wdev[0]) {
         vui_wrap(cr, S.have_iwd ? "Wired networks connect automatically. No Wi-Fi adapter was found."

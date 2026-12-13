@@ -193,7 +193,7 @@ static Tab *new_tab(WebKitWebView *related, const char *uri, bool show) {
     webkit_settings_set_monospace_font_family(s, "DejaVu Sans Mono");
     webkit_settings_set_serif_font_family(s, "DejaVu Serif");
     webkit_settings_set_sans_serif_font_family(s, "DejaVu Sans");
-    GdkRGBA bg = { 0.043, 0.016, 0.125, 1 };
+    GdkRGBA bg = { 1, 1, 1, 1 };                        /* pages without their own background expect white */
     webkit_web_view_set_background_color(t->view, &bg);
     gtk_widget_set_vexpand(GTK_WIDGET(t->view), TRUE);
     gtk_widget_set_hexpand(GTK_WIDGET(t->view), TRUE);
