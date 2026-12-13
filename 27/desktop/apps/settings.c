@@ -28,8 +28,9 @@
 
 #define NAV_W 230
 
-enum page { P_SYSTEM, P_SOUND, P_KEYBOARD, P_TIME, P_NETWORK, P_USERS, P_UPDATES, P_COUNT };
-static const char *page_names[P_COUNT] = { "System", "Sound", "Keyboard", "Date & time", "Network", "Users", "Updates" };
+/* most used first */
+enum page { P_NETWORK, P_SOUND, P_UPDATES, P_KEYBOARD, P_TIME, P_USERS, P_SYSTEM, P_COUNT };
+static const char *page_names[P_COUNT] = { "Network", "Sound", "Updates", "Keyboard", "Date & time", "Users", "System" };
 
 static const struct { const char *label, *keymap, *xkb; } layouts[] = {
     { "English (US)", "us", "us" },          { "German", "de-latin1", "de" },       { "English (UK)", "uk", "gb" },
@@ -360,7 +361,7 @@ static void page_network(vui *u, cairo_t *cr, double x, double y, double w, doub
     int ns = 0;
     double ry = y;
     for (i = ifa; i; i = i->ifa_next) {
-        if (!i->ifa_name || !strcmp(i->ifa_name, "lo")) continue;
+        if (!i->ifa_name || !strcmp(i->ifa_name, "lo") || !strncmp(i->ifa_name, "ifb", 3) || !strncmp(i->ifa_name, "dummy", 5) || !strncmp(i->ifa_name, "veth", 4) || !strncmp(i->ifa_name, "docker", 6)) continue;
         bool dup = false;
         for (int k = 0; k < ns; k++) if (!strcmp(seen[k], i->ifa_name)) dup = true;
         if (dup || ns >= 16) continue;
@@ -548,7 +549,7 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
 
 int main(int argc, char **argv) {
     signal(SIGCHLD, SIG_DFL);
-    S.page = P_SYSTEM;
+    S.page = P_NETWORK;
     if (argc > 1)
         for (int i = 0; i < P_COUNT; i++)
             if (!strcasecmp(argv[1], page_names[i]) || (argv[1][0] && !strncasecmp(argv[1], page_names[i], strlen(argv[1]))))

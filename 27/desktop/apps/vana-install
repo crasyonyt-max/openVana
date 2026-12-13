@@ -123,7 +123,6 @@ ExecStart=
 ExecStart=-/sbin/agetty --noclear --autologin $VI_USER %I \$TERM
 EOF
 touch "$T/etc/openvana/login-lock"
-sed -i 's/(preview: desktop in development)/(installed)/' "$T/etc/motd" 2>/dev/null
 rm -f "$T/usr/share/applications/vana-installer.desktop"
 
 step 90 "Installing the boot loader"

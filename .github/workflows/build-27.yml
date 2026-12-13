@@ -96,18 +96,6 @@ jobs:
       - name: ISO
         run: sudo LFS=$LFS OUT=/mnt/out ./27/build.sh iso
 
-      - name: Publish preview
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          ISO=/mnt/out/openvana-27-preview-x86_64.iso
-          sudo chown -R "$(id -u)" /mnt/out; ls -lh "$ISO"
-          (cd /mnt/out && sha256sum openvana-27-preview-x86_64.iso > openvana-27-preview-x86_64.iso.sha256)
-          gh release delete 27-preview --yes --cleanup-tag || true
-          gh release create 27-preview "$ISO" "$ISO.sha256" --prerelease --latest=false \
-            --title "openVana 27 (preview, stage 1)" \
-            --notes "Stage 1 preview of openVana 27: Linux From Scratch 13.1 (systemd) base, VanaKernel 27 $(cat /mnt/out/kernel/release), vpm package manager. Text mode only; the openVana 27 desktop follows in the next stages. Built from ${GITHUB_SHA::7}."
-
       - name: Publish vpm package source
         env:
           GH_TOKEN: ${{ github.token }}

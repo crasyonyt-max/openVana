@@ -16,7 +16,7 @@ system() {
     chroot "$LFS" /usr/bin/env -i HOME=/root PATH=/usr/bin:/usr/sbin bash -e /openvana-build/configure.sh
 }
 kernel() { "$HERE/kernel/build-kernel.sh" "$OUT/kernel" "$LFS"; }
-iso()    { "$HERE/iso/build-iso.sh" "$LFS" "$OUT/kernel" "$OUT/openvana-27-preview-x86_64.iso"; }
+iso()    { "$HERE/iso/build-iso.sh" "$LFS" "$OUT/kernel" "$OUT/openvana-27-x86_64.iso"; }
 
 case ${1:-all} in
     lfs) lfs ;; system) system ;; kernel) kernel ;; iso) iso ;;

@@ -1,4 +1,4 @@
-project('vana-apps', 'c', version : '27.0.2', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
+project('vana-apps', 'c', version : '27.0.3', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 add_project_arguments('-Wno-unused-parameter', '-Wno-format-truncation', '-Wno-missing-field-initializers', language : 'c')
 cc = meson.get_compiler('c')
 

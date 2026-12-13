@@ -4,7 +4,7 @@ A complete everyday desktop operating system, built entirely from source:
 **Linux From Scratch** as the base, its own package manager **vpm**, its own kernel
 **VanaKernel 27**, and a desktop written from scratch in a synthwave design.
 
-> **Status: all 6 stages done (preview).** The base system, graphics, sound, the desktop
+> **Status: all 6 stages done, in development.** The base system, graphics, sound, the desktop
 > (window manager, taskbar, start menu, quick settings, notifications, lock screen, boot animation)
 > and the apps Files, Settings, Notepad, Vana Browser, Wine and the graphical installer work.
 > Next: the final `27` release.
@@ -64,7 +64,7 @@ xmllint --xinclude --noent --nonet --dropdtd --output book.xml index.xml   # nee
 - **`lfs/run.sh`:** downloads and verifies the sources, then runs the steps exactly as the book describes: as the user `lfs` for the cross toolchain, then inside the chroot. Finished steps are recorded, so a build can resume.
 
 ```sh
-sudo ./build.sh all      # LFS base -> openVana setup -> VanaKernel 27 -> out/openvana-27-preview-x86_64.iso
+sudo ./build.sh all      # LFS base -> openVana setup -> VanaKernel 27 -> out/openvana-27-x86_64.iso
 ```
 
 You need a Linux host with the [LFS host requirements](https://www.linuxfromscratch.org/lfs/view/stable-systemd/chapter02/hostreqs.html),

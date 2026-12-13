@@ -68,7 +68,7 @@ P
 
 cat > /etc/motd <<'M'
 
-  openVana 27 (preview: desktop in development)
+  openVana 27
   Package manager:  vpm update | vpm search NAME | vpm install NAME
 
 M
