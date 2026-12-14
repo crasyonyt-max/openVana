@@ -59,6 +59,16 @@ A complete everyday desktop operating system, built entirely from source:
 
    ![Viewer](docs/viewer.png)
 
+   **Login screen** (vana-login + `vanawm --greeter`): pick a person, type the password, or restart /
+   shut down. Logging out returns to it. "Log in automatically" is a switch in the installer and in
+   Settings → Users. The screen also locks itself after 10 minutes without input
+   (`~/.config/openvana/idle-lock`, minutes, 0 = never).
+
+   ![Login](docs/login.png)
+
+   **Signed updates:** `vpm update` only accepts a package list signed with a trusted key
+   (`/etc/vpm/keys`, Ed25519). CI signs with the `VPM_SIGNING_KEY` secret; `vpm-keygen` makes a new key pair.
+
 ## How the base is built
 
 The build scripts are **generated from the LFS book's XML source** (`lfs/genscripts.py`): one

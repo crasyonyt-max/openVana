@@ -1,0 +1,21 @@
+[Unit]
+Description=openVana 27 login screen
+After=systemd-user-sessions.service seatd.service vana-splash.service
+Wants=seatd.service
+Conflicts=getty@tty1.service
+After=getty@tty1.service
+
+[Service]
+ExecStartPre=-/usr/bin/systemctl stop vana-splash.service
+ExecStart=/usr/sbin/vana-login
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+StandardInput=tty
+StandardOutput=journal
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=multi-user.target
+Alias=display-manager.service

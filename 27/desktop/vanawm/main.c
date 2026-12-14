@@ -8,6 +8,9 @@
  *        Super+Up         maximise            Super+Down    minimise
  *        Super+L          lock screen         Super+A       quick settings
  *        Ctrl+Alt+F1..F6  switch console      Ctrl+Alt+Backspace  log out
+ *
+ * "vanawm --greeter" is the login screen (started as root by vana-login): it shows only the
+ * lock screen with a user picker and prints the name of the user who logged in.
  */
 #define _GNU_SOURCE
 #include <dirent.h>
@@ -627,7 +630,27 @@ static void set_hover_btn(struct vw_server *s, struct vw_view *v, int btn) {
     }
 }
 
+/* lock the screen after some minutes without input: ~/.config/openvana/idle-lock (minutes, 0 = never; default 10) */
+static int idle_check(void *data) {
+    struct vw_server *s = data;
+    wl_event_source_timer_update(s->idle, 30000);
+    if (s->lock.on) return 0;
+    int min = 10;
+    char path[512];
+    snprintf(path, sizeof path, "%s/.config/openvana/idle-lock", getenv("HOME") ? getenv("HOME") : "/root");
+    FILE *f = fopen(path, "r");
+    if (f) { if (fscanf(f, "%d", &min) != 1) min = 10; fclose(f); }
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    if (min > 0 && now.tv_sec - s->last_input.tv_sec >= min * 60) lock_screen(s);
+    return 0;
+}
+static void input_seen(struct vw_server *s) {
+    clock_gettime(CLOCK_MONOTONIC, &s->last_input);
+}
+
 static void process_motion(struct vw_server *s, uint32_t time) {
+    input_seen(s);
     wlr_scene_node_set_position(&s->layer_drag->node, s->cursor->x, s->cursor->y);
     if (s->mode == CUR_MOVE) {
         view_move(s->grabbed, s->cursor->x - s->grab_x, s->cursor->y - s->grab_y);
@@ -650,6 +673,7 @@ static void process_motion(struct vw_server *s, uint32_t time) {
     if (s->lock.on) {
         wlr_seat_pointer_clear_focus(s->seat);
         wlr_cursor_set_xcursor(s->cursor, s->cursor_mgr, "default");
+        lock_motion(s, s->cursor->x, s->cursor->y);
         return;
     }
     if (qs_motion(s)) {
@@ -724,7 +748,11 @@ static void cursor_button(struct wl_listener *l, void *d) {
     struct vw_server *s = wl_container_of(l, s, cursor_button);
     struct wlr_pointer_button_event *e = d;
     bool pressed = e->state == WL_POINTER_BUTTON_STATE_PRESSED;
-    if (s->lock.on) return;
+    input_seen(s);
+    if (s->lock.on) {
+        if (pressed) lock_click(s, s->cursor->x, s->cursor->y);
+        return;
+    }
     if (qs_button(s, pressed)) return;
     if (pressed && notif_button(s)) return;
     if (!pressed) {
@@ -851,6 +879,7 @@ static void kb_key(struct wl_listener *l, void *d) {
     int n = xkb_state_key_get_syms(k->kb->xkb_state, e->keycode + 8, &syms);
     uint32_t mods = wlr_keyboard_get_modifiers(k->kb);
     bool pressed = e->state == WL_KEYBOARD_KEY_STATE_PRESSED, handled = false;
+    input_seen(s);
     if (s->lock.on) {                                     /* locked: keys go to the lock screen only */
         for (int i = 0; i < n && pressed; i++) {
             if (syms[i] >= XKB_KEY_XF86Switch_VT_1 && syms[i] <= XKB_KEY_XF86Switch_VT_12) keybinding(s, mods, syms[i]);
@@ -959,9 +988,16 @@ static void request_primary(struct wl_listener *l, void *d) {
     wlr_seat_set_primary_selection(s->seat, e->source, e->serial);
 }
 
+FILE *greeter_out;
 int main(int argc, char **argv) {
     wlr_log_init(getenv("VANAWM_DEBUG") ? WLR_DEBUG : WLR_INFO, NULL);
     const char *startup = argc > 2 && !strcmp(argv[1], "-s") ? argv[2] : NULL;
+    bool greeter = argc > 1 && !strcmp(argv[1], "--greeter");
+    if (greeter) {                                   /* stdout is the answer to vana-login */
+        int out = dup(1);
+        dup2(2, 1);
+        greeter_out = fdopen(out, "w");
+    }
     signal(SIGCHLD, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
 
@@ -1038,9 +1074,15 @@ int main(int argc, char **argv) {
     setenv("XDG_SESSION_TYPE", "wayland", true);
     wlr_cursor_set_xcursor(s.cursor, s.cursor_mgr, "default");
     s.menu.hover = -1;
+    s.lock.greeter = greeter;
     shell_init(&s);
     s.clock = wl_event_loop_add_timer(loop, clock_tick, &s);
     clock_tick(&s);
+    input_seen(&s);
+    if (!greeter) {
+        s.idle = wl_event_loop_add_timer(loop, idle_check, &s);
+        wl_event_source_timer_update(s.idle, 30000);
+    }
     if (startup) spawn(startup);
     wlr_log(WLR_INFO, "openVana 27 desktop running on WAYLAND_DISPLAY=%s", sock);
     wl_display_run(s.display);
@@ -1048,6 +1090,7 @@ int main(int argc, char **argv) {
     shell_finish(&s);
     wl_display_destroy_clients(s.display);
     wl_event_source_remove(s.clock);
+    if (s.idle) wl_event_source_remove(s.idle);
     wlr_scene_node_destroy(&s.scene->tree.node);
     wlr_xcursor_manager_destroy(s.cursor_mgr);
     wlr_cursor_destroy(s.cursor);

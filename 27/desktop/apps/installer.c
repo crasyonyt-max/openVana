@@ -36,7 +36,7 @@ static struct {
     struct disk disks[16];
     int ndisks, disk;
     char fullname[64], user[32], pw1[128], pw2[128], host[64];
-    bool user_edited;
+    bool user_edited, autologin;
     char (*zones)[64];
     int nzones;
     char tz[64], tzsearch[64];
@@ -160,6 +160,7 @@ static void start_install(vui *u) {
         setenv("VI_USER", I.user, 1);
         setenv("VI_FULLNAME", I.fullname[0] ? I.fullname : I.user, 1);
         setenv("VI_HOST", I.host, 1);
+        setenv("VI_AUTOLOGIN", I.autologin ? "1" : "0", 1);
         setenv("VI_TZ", I.tz, 1);
         setenv("VI_KEYMAP", layouts[I.layout].keymap, 1);
         setenv("VI_XKB", layouts[I.layout].xkb, 1);
@@ -274,6 +275,8 @@ static void page_user(vui *u, cairo_t *cr, double x, double y, double w, double 
     fy += 70;
     text(cr, "Computer name", "DejaVu Sans Bold 12px", x, fy, 0, CYAN, 0.9, 0);
     vui_entry(u, cr, 5, x, fy + 14, fw, 38, I.host, sizeof I.host, "openvana", false);
+    vui_toggle(u, cr, x + fw + 16, fy + 20, &I.autologin);
+    text(cr, "Log in automatically", "DejaVu Sans 13px", x + fw + 76, fy + 33, fw - 70, 1, 1, 1, 0.9, 0);
     fy += 70;
     text(cr, "Time zone", "DejaVu Sans Bold 12px", x, fy, 0, CYAN, 0.9, 0);
     text(cr, I.tz, "DejaVu Sans Bold 12px", x + 90, fy, 0, PINK, 1, 0);
@@ -374,7 +377,7 @@ static void page_done(vui *u, cairo_t *cr, double x, double y, double w, double 
     draw_27(cr, x + 70, y + 60, 90);
     text(cr, "All done!", "DejaVu Sans Bold Oblique 28px", x + 150, y + 44, 0, 0.95, 0.95, 1, 1, 0);
     vui_wrap(cr, "openVana 27 is installed. Restart, remove the USB stick when the screen goes dark, and log in "
-             "with your password.", x + 152, y + 64, w - 160, 4, 0.85);
+             "on the login screen with your password.", x + 152, y + 64, w - 160, 4, 0.85);
     if (vui_button(u, cr, STEP_W + 32, H - 64, 200, 42, "Keep trying", VUI_NORMAL)) vui_quit(u);
     if (next_btn(u, cr, W, H, "Restart now", VUI_PRIMARY, true)) {
         const char *const a[] = { "systemctl", "reboot", NULL };

@@ -13,6 +13,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <sys/wait.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <systemd/sd-bus.h>
 #include <wlr/util/log.h>
@@ -676,6 +678,77 @@ static void bus_init(struct vw_server *s) {
 }
 
 /* ---------- lock screen ---------- */
+extern FILE *greeter_out;
+static const char *lock_user(struct vw_server *s) {
+    if (s->lock.greeter) return s->lock.nusers ? s->lock.users[s->lock.cur] : "root";
+    const char *u = getenv("USER");
+    return u && *u ? u : "openVana";
+}
+static const char *lock_name(struct vw_server *s) {
+    if (s->lock.greeter && s->lock.nusers && s->lock.names[s->lock.cur][0]) return s->lock.names[s->lock.cur];
+    return lock_user(s);
+}
+/* people who can log in: uid 1000..59999 with a real shell; the live system has only root */
+static void greeter_users(struct vw_server *s) {
+    FILE *f = fopen("/etc/passwd", "r");
+    char line[512];
+    s->lock.nusers = 0;
+    while (f && fgets(line, sizeof line, f) && s->lock.nusers < 16) {
+        char *fld[7] = {0}, *p = line;
+        for (int i = 0; i < 7 && p; i++) { fld[i] = p; p = strchr(p, ':'); if (p) *p++ = 0; }
+        if (!fld[6]) continue;
+        fld[6][strcspn(fld[6], "\r\n")] = 0;
+        long uid = strtol(fld[2], NULL, 10);
+        if (uid < 1000 || uid >= 60000 || strstr(fld[6], "nologin") || strstr(fld[6], "false")) continue;
+        snprintf(s->lock.users[s->lock.nusers], 64, "%s", fld[0]);
+        char *comma = strchr(fld[4], ',');
+        if (comma) *comma = 0;
+        snprintf(s->lock.names[s->lock.nusers], 64, "%s", fld[4]);
+        s->lock.nusers++;
+    }
+    if (f) fclose(f);
+    if (!s->lock.nusers) { strcpy(s->lock.users[0], "root"); s->lock.names[0][0] = 0; s->lock.nusers = 1; }
+    /* start with the person who logged in last */
+    FILE *l = fopen("/var/lib/openvana/last-user", "r");
+    if (l) {
+        char last[64] = "";
+        if (fgets(last, sizeof last, l)) last[strcspn(last, "\n")] = 0;
+        fclose(l);
+        for (int i = 0; i < s->lock.nusers; i++) if (!strcmp(s->lock.users[i], last)) s->lock.cur = i;
+    }
+}
+static void lock_nopass(struct vw_server *s) {      /* does the account have no password at all? */
+    signal(SIGCHLD, SIG_DFL);                           /* (children are normally reaped automatically) */
+    pid_t c = fork();
+    if (c == 0) {
+        if (s->lock.greeter) execl("/usr/bin/vana-checkpass", "vana-checkpass", "-u", lock_user(s), "-e", (char *)NULL);
+        else execl("/usr/bin/vana-checkpass", "vana-checkpass", "-e", (char *)NULL);
+        _exit(127);
+    }
+    int st = 1;
+    if (c > 0) waitpid(c, &st, 0);
+    signal(SIGCHLD, SIG_IGN);
+    s->lock.nopass = c > 0 && WIFEXITED(st) && WEXITSTATUS(st) == 0;
+}
+static void greeter_switch(struct vw_server *s, int d) {
+    if (s->lock.nusers < 2) return;
+    s->lock.cur = (s->lock.cur + d + s->lock.nusers) % s->lock.nusers;
+    explicit_bzero(s->lock.pw, sizeof s->lock.pw);
+    s->lock.len = 0;
+    s->lock.failed = false;
+    lock_nopass(s);
+    lock_redraw(s);
+}
+static void lock_button(cairo_t *cr, double x, double y, double w, double h, const char *label, bool hover) {
+    slant(cr, x, y, w, h, 10);
+    cairo_set_source_rgba(cr, NIGHT, hover ? 0.95 : 0.7);
+    cairo_fill_preserve(cr);
+    if (hover) cairo_set_source_rgb(cr, PINK);
+    else cairo_set_source_rgba(cr, CYAN, 0.6);
+    cairo_set_line_width(cr, 1.5);
+    cairo_stroke(cr);
+    text(cr, label, "DejaVu Sans Bold 13px", x, y + h / 2 - 8, w, 1, 1, 1, hover ? 1 : 0.85, 1);
+}
 static void lock_draw_output(struct vw_server *s, struct vw_output *o) {
     int w = o->box.width, h = o->box.height;
     if (w <= 0) return;
@@ -714,8 +787,25 @@ static void lock_draw_output(struct vw_server *s, struct vw_output *o) {
     cairo_stroke(cr);
     cairo_pattern_destroy(p);
     draw_27(cr, w / 2.0, by - 70, 50);
-    const char *user = getenv("USER");
-    text(cr, user && *user ? user : "openVana", "DejaVu Sans Bold 18px", 0, by - 10, w, 1, 1, 1, 1, 1);
+    text(cr, lock_name(s), "DejaVu Sans Bold 18px", 0, by - 10, w, 1, 1, 1, 1, 1);
+    bool first = o == wl_container_of(s->outputs.next, o, link);     /* buttons live on the first screen */
+    if (s->lock.greeter && s->lock.nusers > 1) {                     /* ‹ name › to pick another person */
+        lock_button(cr, w / 2.0 - 190, by - 22, 44, 34, "\u2039", s->lock.hover == 0);
+        lock_button(cr, w / 2.0 + 146, by - 22, 44, 34, "\u203a", s->lock.hover == 1);
+        if (first) {
+            s->lock.hit[0] = (struct wlr_box){ o->box.x + w / 2 - 190, o->box.y + (int)by - 22, 44, 34 };
+            s->lock.hit[1] = (struct wlr_box){ o->box.x + w / 2 + 146, o->box.y + (int)by - 22, 44, 34 };
+        }
+    }
+    if (s->lock.greeter) {
+        text(cr, "openVana 27", "DejaVu Sans Bold Oblique 16px", 28, h - 46, 300, PINK, 0.9, 0);
+        lock_button(cr, w - 300, h - 58, 130, 38, "Restart", s->lock.hover == 2);
+        lock_button(cr, w - 160, h - 58, 130, 38, "Shut down", s->lock.hover == 3);
+        if (first) {
+            s->lock.hit[2] = (struct wlr_box){ o->box.x + w - 300, o->box.y + h - 58, 130, 38 };
+            s->lock.hit[3] = (struct wlr_box){ o->box.x + w - 160, o->box.y + h - 58, 130, 38 };
+        }
+    }
 
     /* password field */
     double fy = by + 18;
@@ -754,7 +844,8 @@ void lock_screen(struct vw_server *s) {
     s->lock.on = true;
     s->lock.len = 0;
     s->lock.failed = s->lock.checking = false;
-    s->lock.nopass = system("/usr/bin/vana-checkpass -e") == 0;
+    s->lock.hover = -1;
+    lock_nopass(s);
     wlr_seat_keyboard_clear_focus(s->seat);
     wlr_seat_pointer_clear_focus(s->seat);
     notif_relayout(s);
@@ -784,7 +875,18 @@ static int check_done(int fd, uint32_t mask, void *data) {
     s->lock.check = NULL;
     close(fd);
     s->lock.checking = false;
-    if (n >= 2 && !strncmp(buf, "ok", 2)) { unlock(s); return 0; }
+    if (n >= 2 && !strncmp(buf, "ok", 2)) {
+        if (s->lock.greeter) {                       /* tell vana-login who it is, then end */
+            mkdir("/var/lib/openvana", 0755);
+            FILE *l = fopen("/var/lib/openvana/last-user", "w");
+            if (l) { fprintf(l, "%s\n", lock_user(s)); fclose(l); }
+            if (greeter_out) { fprintf(greeter_out, "%s\n", lock_user(s)); fflush(greeter_out); }
+            wl_display_terminate(s->display);
+            return 0;
+        }
+        unlock(s);
+        return 0;
+    }
     s->lock.failed = true;
     explicit_bzero(s->lock.pw, sizeof s->lock.pw);
     s->lock.len = 0;
@@ -799,6 +901,19 @@ static void lock_check(struct vw_server *s) {
         signal(SIGCHLD, SIG_DFL);
         dup2(in[0], 0);
         dup2(out[1], 1);
+        if (s->lock.greeter) {
+            const char *u = lock_user(s);
+            close(in[1]);                            /* or the helper never sees the end of the password */
+            close(out[0]);
+            /* exec the helper directly (no shell): the user name is never parsed */
+            int okfd = 1;
+            pid_t c = fork();
+            if (c == 0) { execl("/usr/bin/vana-checkpass", "vana-checkpass", "-u", u, (char *)NULL); _exit(127); }
+            int st = 0;
+            waitpid(c, &st, 0);
+            if (WIFEXITED(st) && WEXITSTATUS(st) == 0 && write(okfd, "ok\n", 3) < 0) {}
+            _exit(0);
+        }
         execl("/bin/sh", "/bin/sh", "-c", "/usr/bin/vana-checkpass && echo ok", (char *)NULL);
         _exit(127);
     }
@@ -812,8 +927,28 @@ static void lock_check(struct vw_server *s) {
                                          WL_EVENT_READABLE, check_done, s);
     lock_redraw(s);
 }
+void lock_motion(struct vw_server *s, double x, double y) {
+    int h = -1;
+    for (int i = 0; i < 4; i++)
+        if (s->lock.hit[i].width && wlr_box_contains_point(&s->lock.hit[i], x, y)) h = i;
+    if (h != s->lock.hover) { s->lock.hover = h; lock_redraw(s); }
+}
+void lock_click(struct vw_server *s, double x, double y) {
+    lock_motion(s, x, y);
+    if (s->lock.checking || !s->lock.greeter) return;
+    switch (s->lock.hover) {
+    case 0: greeter_switch(s, -1); break;
+    case 1: greeter_switch(s, 1); break;
+    case 2: spawn("systemctl reboot"); break;
+    case 3: spawn("systemctl poweroff"); break;
+    }
+}
 void lock_key(struct vw_server *s, xkb_keysym_t sym, uint32_t ch) {
     if (s->lock.checking) return;
+    if (s->lock.greeter && (sym == XKB_KEY_Up || sym == XKB_KEY_Down || sym == XKB_KEY_Tab)) {
+        greeter_switch(s, sym == XKB_KEY_Up ? -1 : 1);
+        return;
+    }
     if (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter) { lock_check(s); return; }
     if (sym == XKB_KEY_Escape) s->lock.len = 0;
     else if (sym == XKB_KEY_BackSpace) {
@@ -845,7 +980,12 @@ void shell_init(struct vw_server *s) {
     s->layer_lock = wlr_scene_tree_create(&s->scene->tree);
     volume_read(s);
     bus_init(s);
-    if (access("/etc/openvana/login-lock", F_OK) == 0) lock_screen(s);   /* installed system: log in here */
+    if (s->lock.greeter) {                       /* login screen: nothing else */
+        greeter_users(s);
+        lock_screen(s);
+        return;
+    }
+    if (access("/etc/openvana/login-lock", F_OK) == 0) lock_screen(s);   /* older installs: log in here */
     s->startup_timer = wl_event_loop_add_timer(wl_display_get_event_loop(s->display), startup_done, s);
     wl_event_source_timer_update(s->startup_timer, 1200);
 }

@@ -48,8 +48,9 @@ mkdir -p /etc/vpm/keys && install -m644 /openvana-build/vpm/keys/*.pem /etc/vpm/
 mkdir -p /var/lib/vpm/installed /var/cache/vpm
 echo "repo = https://github.com/crasyonyt-max/openVana/releases/download/vpm-27" > /etc/vpm.conf
 
-# ---- live session: log in automatically on the first console (stage 1: text mode) ----
+# ---- live session: log in automatically (vana-login skips its login screen for root once) ----
 passwd -d root >/dev/null
+mkdir -p /etc/openvana && echo root > /etc/openvana/autologin
 mkdir -p /etc/systemd/system/getty@tty1.service.d
 cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'A'
 [Service]

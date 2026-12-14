@@ -115,6 +115,12 @@ struct vw_lock {
     int len;
     struct wl_event_source *check;
     int check_fd;
+    /* login screen mode (vanawm --greeter, run by vana-login): pick a user, power buttons */
+    bool greeter;
+    char users[16][64], names[16][64];
+    int nusers, cur;
+    struct wlr_box hit[4];              /* previous user, next user, restart, shut down (layout coords) */
+    int hover;
 };
 
 struct vw_server {
@@ -154,7 +160,8 @@ struct vw_server {
     bool hover_start;
     bool super_alone;
     struct vw_view *hover_view;
-    struct wl_event_source *clock;
+    struct wl_event_source *clock, *idle;
+    struct timespec last_input;          /* for locking after a while without input */
 
     struct wl_listener new_output, new_input, new_toplevel, new_popup, new_deco,
         cursor_motion, cursor_motion_abs, cursor_button, cursor_axis, cursor_frame,
@@ -195,6 +202,8 @@ uint32_t notify(struct vw_server *s, const char *app, const char *icon, const ch
 void lock_screen(struct vw_server *s);
 void lock_key(struct vw_server *s, xkb_keysym_t sym, uint32_t ch);
 void lock_redraw(struct vw_server *s);
+void lock_click(struct vw_server *s, double x, double y);
+void lock_motion(struct vw_server *s, double x, double y);
 void sound_play(struct vw_server *s, const char *name);
 
 #endif

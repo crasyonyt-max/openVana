@@ -639,6 +639,33 @@ static void page_users(vui *u, cairo_t *cr, double x, double y, double w, double
         }
         explicit_bzero(S.newpw, sizeof S.newpw);
     }
+    /* automatic login: vana-login skips the login screen for this person after boot */
+    ry += 62;
+    text(cr, "Login", "DejaVu Sans Bold 14px", x + 8, ry, 0, 1, 1, 1, 1, 0);
+    ry += 16;
+    char cur[64] = "";
+    FILE *f = fopen("/etc/openvana/autologin", "r");
+    if (f) { if (fgets(cur, sizeof cur, f)) cur[strcspn(cur, "\r\n ")] = 0; fclose(f); }
+    bool on = me && !strcmp(cur, me->pw_name), was = on;
+    vui_toggle(u, cr, x + 8, ry + 6, &on);
+    text(cr, "Log in automatically (skip the login screen after the computer starts)", "DejaVu Sans 13px",
+         x + 70, ry + 19, w - 80, 1, 1, 1, 0.9, 0);
+    if (on != was && me) {
+        if (!admin()) say(true, LOCKED_MSG);
+        else if (on) {
+            char line[80];
+            snprintf(line, sizeof line, "%s\n", me->pw_name);
+            const char *const a0[] = { "mkdir", "-p", "/etc/openvana", NULL };
+            const char *const a[] = { "tee", "/etc/openvana/autologin", NULL };
+            prun(a0, NULL);
+            if (prun(a, line)) say(true, "Could not turn on automatic login.");
+            else say(false, "%s is logged in automatically after the computer starts.", me->pw_name);
+        } else {
+            const char *const a[] = { "rm", "-f", "/etc/openvana/autologin", NULL };
+            if (prun(a, NULL)) say(true, "Could not turn off automatic login.");
+            else say(false, "The login screen asks for your password after the computer starts.");
+        }
+    }
 }
 
 static void page_updates(vui *u, cairo_t *cr, double x, double y, double w, double h) {

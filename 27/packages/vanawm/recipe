@@ -1,5 +1,5 @@
 # vanawm — the openVana 27 desktop: window manager, taskbar, start menu, wallpaper (own code: desktop/vanawm)
-version=27.0.5
+version=27.0.6
 source=local:desktop/vanawm
 depends="wlroots cairo pango dejavu-fonts foot alsa-lib alsa-utils"
 description="openVana 27 desktop (window manager, taskbar, start menu, quick settings, notifications, lock screen, boot animation)"
@@ -10,4 +10,7 @@ build() {
 }
 post_install() {
     systemctl enable vana-splash.service 2>/dev/null || true
+    # graphical login screen on tty1 instead of the text login
+    systemctl enable vana-login.service 2>/dev/null || true
+    systemctl mask getty@tty1.service 2>/dev/null || true
 }

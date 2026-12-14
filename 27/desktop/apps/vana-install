@@ -115,14 +115,12 @@ printf '%s:%s\n' "$VI_USER" "$PASSWORD" | chroot "$T" chpasswd || fail "Could no
 chroot "$T" passwd -l root >/dev/null 2>&1 || true      # administrator tasks: sudo (wheel group)
 unset PASSWORD
 
-# start the desktop for this person after boot; it opens on the lock screen = the login screen
-mkdir -p "$T/etc/systemd/system/getty@tty1.service.d" "$T/etc/openvana"
-cat > "$T/etc/systemd/system/getty@tty1.service.d/autologin.conf" <<EOF
-[Service]
-ExecStart=
-ExecStart=-/sbin/agetty --noclear --autologin $VI_USER %I \$TERM
-EOF
-touch "$T/etc/openvana/login-lock"
+# after boot: the graphical login screen (vana-login); automatic login only when it was chosen
+mkdir -p "$T/etc/openvana"
+rm -f "$T/etc/systemd/system/getty@tty1.service.d/autologin.conf" "$T/etc/openvana/login-lock"
+if [ "${VI_AUTOLOGIN:-0}" = 1 ]; then echo "$VI_USER" > "$T/etc/openvana/autologin"; else rm -f "$T/etc/openvana/autologin"; fi
+chroot "$T" systemctl enable vana-login.service >/dev/null 2>&1 || true
+chroot "$T" systemctl mask getty@tty1.service >/dev/null 2>&1 || true
 rm -f "$T/usr/share/applications/vana-installer.desktop"
 
 step 90 "Installing the boot loader"

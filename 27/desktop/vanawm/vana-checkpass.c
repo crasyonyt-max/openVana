@@ -1,7 +1,8 @@
 /* openVana 27 — vana-checkpass: checks the password of the user who runs it (for the lock screen).
  * Installed setuid root so it can read /etc/shadow; it only ever checks the caller's own account.
  *   vana-checkpass        password on stdin, exit 0 if it is right (waits 2 s when it is wrong)
- *   vana-checkpass -e     exit 0 if the account has no password at all */
+ *   vana-checkpass -e     exit 0 if the account has no password at all
+ *   vana-checkpass -u USER [-e]   (root only, for the login screen) the same for USER */
 #define _GNU_SOURCE
 #include <crypt.h>
 #include <pwd.h>
@@ -12,7 +13,13 @@
 
 int main(int argc, char **argv) {
     struct passwd *pw = getpwuid(getuid());
-    if (!pw) return 2;
+    if (argc > 2 && !strcmp(argv[1], "-u")) {
+        if (getuid() != 0) return 2;               /* only the login screen (root) may check others */
+        pw = getpwnam(argv[2]);
+        argc -= 2;
+        argv += 2;
+    }
+    if (!pw) { sleep(2); return 2; }
     const char *hash = pw->pw_passwd;
     struct spwd *sp = getspnam(pw->pw_name);
     if (sp) hash = sp->sp_pwdp;
