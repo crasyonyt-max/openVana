@@ -22,7 +22,7 @@ jobs:
         shell: bash
         working-directory: "server-1"
     env:
-      RUN: docker run --rm --privileged -v ${{ github.workspace }}/server-1:/src openvana-server-build
+      RUN: docker run --rm --privileged -e KVER -v ${{ github.workspace }}/server-1:/src openvana-server-build
     steps:
       - name: Free disk space
         working-directory: /
@@ -36,12 +36,18 @@ jobs:
       - name: Build environment
         run: docker build -t openvana-server-build -f Containerfile . 2>&1 | tee -a build.log
 
+      - name: Find newest stable Linux
+        run: |
+          KVER=$(curl -fsSL https://www.kernel.org/releases.json | tr -d ' \n' | grep -o '"moniker":"stable","version":"[0-9.]*"' | grep -o '[0-9][0-9.]*' | sort -V | tail -1)
+          [ -n "$KVER" ] || { echo "could not determine the newest stable kernel"; exit 1; }
+          echo "KVER=$KVER" >> "$GITHUB_ENV"
+
       - name: Restore VanaKernel Hydra
         id: kcache
         uses: actions/cache/restore@v4
         with:
           path: server-1/out/kernel
-          key: vanakernel-hydra-${{ hashFiles('server-1/kernel/**') }}
+          key: vanakernel-hydra-${{ env.KVER }}-${{ hashFiles('server-1/kernel/**') }}
 
       - name: Build VanaKernel Hydra
         if: steps.kcache.outputs.cache-hit != 'true'
@@ -55,7 +61,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: server-1/out/kernel
-          key: vanakernel-hydra-${{ hashFiles('server-1/kernel/**') }}
+          key: vanakernel-hydra-${{ env.KVER }}-${{ hashFiles('server-1/kernel/**') }}
 
       - name: Build root filesystem
         run: $RUN ./rootfs/build-rootfs.sh 2>&1 | tee -a build.log

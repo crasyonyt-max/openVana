@@ -1,13 +1,13 @@
 #!/bin/bash
-# Build VanaKernel 27 (newest Linux 6.18 LTS + vanakernel27.config) and install its
+# Build VanaKernel 27 (newest stable Linux + vanakernel27.config) and install its
 # modules into the openVana 27 tree.  Usage: build-kernel.sh OUTDIR [ROOT]
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$1; ROOT=${2:-}
-KVER=${KVER:-$(curl -fsSL https://www.kernel.org/releases.json \
-    | grep -o '"version": *"6\.18\.[0-9]*"' | grep -o '6\.18\.[0-9]*' | sort -V | tail -1)}
+KVER=${KVER:-$(curl -fsSL https://www.kernel.org/releases.json | tr -d ' \n' | grep -o '"moniker":"stable","version":"[0-9.]*"' | grep -o '[0-9][0-9.]*' | sort -V | tail -1)}
+[ -n "$KVER" ] || { echo "could not determine kernel version"; exit 1; }
 mkdir -p "$OUT"; cd "$OUT"
-[ -d "linux-$KVER" ] || curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KVER.tar.xz" | tar -xJ
+[ -d "linux-$KVER" ] || curl -fsSL "https://cdn.kernel.org/pub/linux/kernel/v${KVER%%.*}.x/linux-$KVER.tar.xz" | tar -xJ
 cd "linux-$KVER"
 make -s x86_64_defconfig
 scripts/kconfig/merge_config.sh -m .config "$HERE/vanakernel27.config" >/dev/null

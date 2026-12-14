@@ -1,19 +1,18 @@
 #!/bin/bash
 # Build VanaKernel Hydra as Debian packages (.deb):
-# upstream Linux 6.12 LTS + Debian's amd64 config + hydra.config.
+# upstream stable Linux + Debian's amd64 config + hydra.config.
 # Output: out/kernel/linux-image-*-vanakernel-hydra_*.deb (+ headers)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$HERE/../out}
-# newest 6.12 LTS release listed on kernel.org (override with KVER=6.12.x)
-KVER=${KVER:-$(curl -fsSL https://www.kernel.org/releases.json \
-    | grep -o '"version": *"6\.12\.[0-9]*"' | grep -o '6\.12\.[0-9]*' | sort -V | tail -1)}
+# newest stable Linux release listed on kernel.org (override with KVER=x.y.z)
+KVER=${KVER:-$(curl -fsSL https://www.kernel.org/releases.json | tr -d ' \n' | grep -o '"moniker":"stable","version":"[0-9.]*"' | grep -o '[0-9][0-9.]*' | sort -V | tail -1)}
 [ -n "$KVER" ] || { echo "could not determine kernel version"; exit 1; }
 SRC=$OUT/linux-$KVER
 mkdir -p "$OUT/kernel"
 
 if [ ! -d "$SRC" ]; then
-    curl -fL "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-$KVER.tar.xz" | tar -xJ -C "$OUT"
+    curl -fL "https://cdn.kernel.org/pub/linux/kernel/v${KVER%%.*}.x/linux-$KVER.tar.xz" | tar -xJ -C "$OUT"
 fi
 
 # Debian's configuration, taken from Debian's current amd64 kernel package

@@ -15,17 +15,22 @@ Licensed under the GNU GPL v3 (see `LICENSE`). The kernel remains GPL v2.
 
 | Part | What it is |
 |---|---|
-| **VanaKernel** | Linux LTS with openVana's own config (`kernel/vanakernel.config`): boot drivers built in, Android binder enabled, debugging stripped. |
+| **VanaKernel** | The newest stable Linux with openVana's own config (`kernel/vanakernel.config`): boot drivers built in, Android binder enabled, debugging stripped. |
 | **vana-shell** | openVana's desktop (`shell/vana-shell.c`, ~400 lines of C, ~30 KB binary): black background, taskbar, clock, start menu with search, *Install APK…*, *Run EXE…*, restart and shut down. |
 | **Chromium** | The browser. Runs natively on Wayland. |
 | **APK support** | Waydroid (Android in a container). Configured as a **tablet** (`ro.build.characteristics=tablet`, 160 dpi, so the smallest width is at least 600dp), so apps use their tablet layouts. Each app opens in its own window. |
-| **EXE support** | Wine 11. Open an `.exe` from the start menu, from Chromium's downloads, or run it directly (binfmt). |
-| **Base** | Alpine Linux 3.24 (musl, OpenRC, busybox), labwc window manager, PipeWire audio, iwd Wi-Fi. |
+| **EXE support** | Wine 11 (11.21). Open an `.exe` from the start menu, from Chromium's downloads, or run it directly (binfmt). |
+| **Base** | Alpine Linux 3.25 (musl, OpenRC, busybox), labwc window manager, PipeWire audio, iwd Wi-Fi. |
 
 The full package list is `rootfs/packages.txt`. Nothing else is installed:
 no terminal, no file manager, no office suite.
 
 ## Updates
+
+**December 2026:**
+- **VanaKernel 7.3** (was 6.12 LTS). The ISO build now always takes the newest stable Linux from kernel.org, so Linux 7.4 is picked up by itself as soon as it is released. The configuration was adapted to Linux 7 (new "lazy" preemption for a responsive desktop, the legacy iptables switch Waydroid needs, and the sound core for Intel SOF laptops).
+- **Alpine Linux 3.25** (was 3.24), with all its package and security updates.
+- **Wine 11.21** (was 11.0), Alpine's newer Wine build with many more fixes for Windows programs and games.
 
 **November 2026:**
 - **Wine 11** (was Wine 10). Wine's big yearly release finishes the new WoW64 design, so 32-bit Windows programs run without 32-bit Linux libraries. It also brings better fullscreen handling for games and more than 600 bug fixes.
@@ -43,7 +48,7 @@ make                                  # -> out/openvana-base-1-x86_64.iso
 make run                              # try it in QEMU
 ```
 
-Optional build settings: `KVER=6.12.x` (kernel version), `ALPINE=v3.24`,
+Optional build settings: `KVER=7.3.x` (kernel version), `ALPINE=v3.25`,
 `KEYMAP=de` (keyboard layout), `USERNAME=vana`.
 
 To skip the Android download (about 800 MB) on first boot, put Waydroid's

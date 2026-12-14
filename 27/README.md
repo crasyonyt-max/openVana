@@ -16,7 +16,7 @@ A complete everyday desktop operating system, built entirely from source:
 | Area | openVana 27 |
 |---|---|
 | **Base** | Linux From Scratch 13.1 (systemd), everything compiled from source |
-| **Kernel** | VanaKernel 27: Linux 6.18 LTS with NTSync (Wine games), Intel SOF audio, Wi-Fi, live boot |
+| **Kernel** | VanaKernel 27: the newest stable Linux (7.3, 7.4 once released) with NTSync (Wine games), Intel SOF audio, Wi-Fi, live boot |
 | **Packages** | `vpm`: openVana's own package manager, packages built on GitHub |
 | **Desktop** | Built from scratch: window manager (wlroots), taskbar with the striped "27" start button, start menu, quick settings, notifications, lock screen, settings |
 | **Design** | Synthwave: neon pink `#FF2BD6`, cyan `#3FD7FF`, violet `#8A3BFF`, night blue `#0B0420`; angular, slanted shapes |
