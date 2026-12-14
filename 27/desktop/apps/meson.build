@@ -31,3 +31,5 @@ install_data('notepad.desktop', install_dir : get_option('datadir') / 'applicati
 install_data('vana-install', install_dir : get_option('bindir'), install_mode : 'rwxr-xr-x')
 executable('vana-monitor', 'monitor.c', dependencies : uidep, install : true)
 install_data('vana-monitor.desktop', install_dir : get_option('datadir') / 'applications')
+executable('vana-music', 'music.c', dependencies : [uidep, dependency('gstreamer-1.0')], install : true)
+install_data('vana-music.desktop', install_dir : get_option('datadir') / 'applications')
