@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome
+Comment=A short tour of openVana 27
+Exec=vana-welcome
+Icon=vana-welcome
+Categories=System;

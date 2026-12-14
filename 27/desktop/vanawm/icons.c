@@ -17,7 +17,7 @@
 void draw_27(cairo_t *cr, double cx, double cy, double size);
 void draw_icon(cairo_t *cr, const char *icon, const char *label, double x, double y, double size);
 
-enum { IC_NONE, IC_TERMINAL, IC_EDITOR, IC_FILES, IC_SETTINGS, IC_BROWSER, IC_VANA };
+enum { IC_NONE, IC_TERMINAL, IC_EDITOR, IC_FILES, IC_SETTINGS, IC_BROWSER, IC_VANA, IC_MUSIC, IC_MONITOR, IC_SOFTWARE };
 
 static int builtin_for(const char *name) {
     static const struct { const char *n; int id; } map[] = {
@@ -29,6 +29,10 @@ static int builtin_for(const char *name) {
         { "preferences-system", IC_SETTINGS }, { "vana-settings", IC_SETTINGS },
         { "vana-27", IC_VANA }, { "openvana", IC_VANA }, { "vana-installer", IC_VANA },
         { "web-browser", IC_BROWSER }, { "vana-browser", IC_BROWSER },
+        { "multimedia-audio-player", IC_MUSIC }, { "vana-music", IC_MUSIC },
+        { "utilities-system-monitor", IC_MONITOR }, { "vana-monitor", IC_MONITOR },
+        { "system-software-install", IC_SOFTWARE }, { "vana-software", IC_SOFTWARE },
+        { "vana-welcome", IC_VANA },
     };
     for (size_t i = 0; i < sizeof map / sizeof map[0]; i++)
         if (!strcasecmp(name, map[i].n)) return map[i].id;
@@ -133,6 +137,48 @@ static void draw_builtin(cairo_t *cr, int id, double s) {
         cairo_move_to(cr, s * 0.22, s * 0.52);
         cairo_line_to(cr, s * 0.78, s * 0.52);
         neon_stroke(cr, s, 0.04, PINK);
+        break;
+    case IC_MUSIC:                                     /* double note */
+        cairo_move_to(cr, s * 0.40, s * 0.66);
+        cairo_line_to(cr, s * 0.40, s * 0.26);
+        cairo_line_to(cr, s * 0.76, s * 0.20);
+        cairo_line_to(cr, s * 0.76, s * 0.60);
+        neon_stroke(cr, s, 0.055, CYAN);
+        for (int i = 0; i < 2; i++) {
+            cairo_save(cr);
+            cairo_translate(cr, s * (i ? 0.67 : 0.31), s * (i ? 0.62 : 0.68));
+            cairo_scale(cr, 1.25, 1);
+            cairo_arc(cr, 0, 0, s * 0.08, 0, 2 * M_PI);
+            cairo_restore(cr);
+            cairo_set_source_rgb(cr, PINK);
+            cairo_fill(cr);
+        }
+        break;
+    case IC_MONITOR:                                   /* pulse line */
+        cairo_move_to(cr, s * 0.16, s * 0.56);
+        cairo_line_to(cr, s * 0.34, s * 0.56);
+        cairo_line_to(cr, s * 0.44, s * 0.28);
+        cairo_line_to(cr, s * 0.56, s * 0.76);
+        cairo_line_to(cr, s * 0.66, s * 0.46);
+        cairo_line_to(cr, s * 0.84, s * 0.46);
+        neon_stroke(cr, s, 0.06, PINK);
+        cairo_move_to(cr, s * 0.18, s * 0.80);
+        cairo_line_to(cr, s * 0.82, s * 0.80);
+        neon_stroke(cr, s, 0.035, CYAN);
+        break;
+    case IC_SOFTWARE:                                  /* box with a down arrow */
+        cairo_move_to(cr, s * 0.20, s * 0.46);
+        cairo_line_to(cr, s * 0.20, s * 0.78);
+        cairo_line_to(cr, s * 0.80, s * 0.78);
+        cairo_line_to(cr, s * 0.80, s * 0.46);
+        neon_stroke(cr, s, 0.055, CYAN);
+        cairo_move_to(cr, s * 0.50, s * 0.18);
+        cairo_line_to(cr, s * 0.50, s * 0.60);
+        neon_stroke(cr, s, 0.06, PINK);
+        cairo_move_to(cr, s * 0.36, s * 0.46);
+        cairo_line_to(cr, s * 0.50, s * 0.60);
+        cairo_line_to(cr, s * 0.64, s * 0.46);
+        neon_stroke(cr, s, 0.06, PINK);
         break;
     }
 }

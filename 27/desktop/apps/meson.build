@@ -35,3 +35,5 @@ executable('vana-music', 'music.c', dependencies : [uidep, dependency('gstreamer
 install_data('vana-music.desktop', install_dir : get_option('datadir') / 'applications')
 executable('vana-software', 'software.c', dependencies : uidep, install : true)
 install_data('vana-software.desktop', install_dir : get_option('datadir') / 'applications')
+executable('vana-welcome', 'welcome.c', dependencies : uidep, install : true)
+install_data('vana-welcome.desktop', install_dir : get_option('datadir') / 'applications')

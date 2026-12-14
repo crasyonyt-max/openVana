@@ -28,6 +28,10 @@ export MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland QT_QPA_PLATFORM=wayland
 # Wine: no debug output (Mono and Gecko are installed with the wine-mono/wine-gecko packages)
 export WINEDEBUG=-all
 mkdir -p "$HOME/.local/state"
+# first login: start the Welcome tour
+if [ $# = 0 ] && [ ! -e "$HOME/.config/openvana/welcome-done" ] && [ ! -e /run/openvana-live ] && command -v vana-welcome >/dev/null; then
+    set -- -s vana-welcome
+fi
 # a session D-Bus (for notifications and apps); without PAM/logind there is none yet
 if [ -z "$DBUS_SESSION_BUS_ADDRESS" ] && command -v dbus-run-session >/dev/null; then
     exec dbus-run-session -- vanawm "$@" > "$HOME/.local/state/vanawm.log" 2>&1

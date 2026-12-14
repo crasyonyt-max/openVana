@@ -3,5 +3,5 @@ Type=Application
 Name=Software
 Comment=Install, update and remove programs
 Exec=vana-software
-Icon=system-software-install
+Icon=vana-software
 Categories=System;PackageManager;
