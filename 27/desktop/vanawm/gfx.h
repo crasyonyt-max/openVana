@@ -3,11 +3,18 @@
 #define VANA_GFX_H
 #include <pango/pangocairo.h>
 
-#define PINK   1.000, 0.169, 0.839
-#define CYAN   0.247, 0.843, 1.000
-#define VIOLET 0.541, 0.231, 1.000
-#define NIGHT  0.043, 0.016, 0.125
-#define SUN    1.000, 0.824, 0.247
+/* The colours come from the chosen theme (~/.config/openvana/theme, see theme.c):
+ * vana_theme[0] pink accent, [1] cyan accent, [2] violet, [3] night background, [4] sun. */
+extern double vana_theme[5][3];
+#define PINK   vana_theme[0][0], vana_theme[0][1], vana_theme[0][2]
+#define CYAN   vana_theme[1][0], vana_theme[1][1], vana_theme[1][2]
+#define VIOLET vana_theme[2][0], vana_theme[2][1], vana_theme[2][2]
+#define NIGHT  vana_theme[3][0], vana_theme[3][1], vana_theme[3][2]
+#define SUN    vana_theme[4][0], vana_theme[4][1], vana_theme[4][2]
+#define VANA_THEMES 4
+extern const char *const vana_theme_names[VANA_THEMES];
+int vana_theme_load(void);                  /* reads the setting, returns the theme number */
+void vana_theme_set(int n);
 
 static inline void text(cairo_t *cr, const char *s, const char *font, double x, double y,
                  double maxw, double r, double g, double b, double a, int align) {

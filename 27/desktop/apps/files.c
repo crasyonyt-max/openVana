@@ -1,10 +1,15 @@
 #define _GNU_SOURCE
 /* openVana 27 — Files (vana-files): the file explorer.
- * Sidebar with places and drives, back/forward/up, editable path bar, grid or list view,
- * copy/cut/paste, rename, new folder, delete, right-click menus. Windows programs (.exe/.msi)
- * open with Wine, text files with Notepad, pictures/videos/music/web pages in their own Viewer window. */
+ * Sidebar with places, Trash and drives, back/forward/up, editable path bar, grid or list view with
+ * thumbnails, copy/cut/paste, rename, new folder / text file, Trash (freedesktop layout, restore),
+ * zip / tar archives (extract, compress), properties, drag and drop, right-click menus.
+ * Windows programs (.exe/.msi) open with Wine, text files with Notepad, pictures/videos/music/web
+ * pages in their own Viewer window.  "vana-files --open FILE" opens a file the same way (desktop icons). */
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <grp.h>
+#include <pwd.h>
 #include <limits.h>
 #include <math.h>
 #include <signal.h>
@@ -17,6 +22,7 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include "vanaui.h"
 
 #define SIDE_W 210
@@ -29,7 +35,7 @@ enum kind { K_DIR, K_FILE, K_TEXT, K_IMAGE, K_AUDIO, K_VIDEO, K_ARCHIVE, K_EXE, 
 struct entry { char name[256]; enum kind kind; off_t size; time_t mtime; bool link; };
 
 enum menu_kind { M_NONE, M_ITEM, M_BG };
-enum dlg_kind { D_NONE, D_RENAME, D_NEWDIR, D_DELETE, D_INFO };
+enum dlg_kind { D_NONE, D_RENAME, D_NEWDIR, D_NEWFILE, D_DELETE, D_INFO, D_PROPS, D_EMPTY };
 
 static struct {
     char cwd[PATH_MAX];
@@ -245,7 +251,7 @@ static void paste(void) {
     load();
     if (rc) snprintf(F.status, sizeof F.status, "Could not paste %s", base);
 }
-static void do_delete(void) {
+static void do_delete(void) {                            /* for good */
     if (F.sel < 0) return;
     char p[PATH_MAX];
     join(p, sizeof p, F.cwd, F.e[F.sel].name);
@@ -253,6 +259,259 @@ static void do_delete(void) {
     int rc = run_wait(a);
     load();
     if (rc) snprintf(F.status, sizeof F.status, "Could not delete everything");
+}
+
+/* ---------- Trash (freedesktop.org layout: ~/.local/share/Trash/files and info/NAME.trashinfo) ---------- */
+static void trash_path(char *out, size_t n, const char *sub) {
+    const char *home = getenv("HOME");
+    snprintf(out, n, "%s/.local/share/Trash%s%s", home ? home : "/root", *sub ? "/" : "", sub);
+}
+static bool in_trash(void) {
+    char t[PATH_MAX];
+    trash_path(t, sizeof t, "files");
+    return !strcmp(F.cwd, t);
+}
+static int to_trash(const char *path) {
+    char files[PATH_MAX], info[PATH_MAX], dst[PATH_MAX], ipath[PATH_MAX + 32];
+    trash_path(files, sizeof files, "files");
+    trash_path(info, sizeof info, "info");
+    const char *const mk[] = { "mkdir", "-p", files, info, NULL };
+    run_wait(mk);
+    const char *base = strrchr(path, '/');
+    base = base ? base + 1 : path;
+    free_name(dst, sizeof dst, files, base);
+    const char *name = strrchr(dst, '/') + 1;
+    snprintf(ipath, sizeof ipath, "%s/%s.trashinfo", info, name);
+    FILE *f = fopen(ipath, "w");
+    if (!f) return 1;
+    char *esc = g_uri_escape_string(path, "/", FALSE), date[32];
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    strftime(date, sizeof date, "%Y-%m-%dT%H:%M:%S", &tm);
+    fprintf(f, "[Trash Info]\nPath=%s\nDeletionDate=%s\n", esc, date);
+    fclose(f);
+    g_free(esc);
+    int rc = rename(path, dst) == 0 ? 0 : ({ const char *const a[] = { "mv", "-n", path, dst, NULL }; run_wait(a); });
+    if (rc) unlink(ipath);
+    return rc;
+}
+static void trash_selected(void) {
+    if (F.sel < 0) return;
+    char p[PATH_MAX], name[256];
+    join(p, sizeof p, F.cwd, F.e[F.sel].name);
+    snprintf(name, sizeof name, "%s", F.e[F.sel].name);
+    int rc = to_trash(p);
+    load();
+    if (rc) snprintf(F.status, sizeof F.status, "Could not move \"%s\" to the Trash", name);
+    else snprintf(F.status, sizeof F.status, "Moved \"%s\" to the Trash", name);
+}
+static void trash_info_path(char *out, size_t n, const char *name) {
+    char info[PATH_MAX];
+    trash_path(info, sizeof info, "info");
+    snprintf(out, n, "%s/%s.trashinfo", info, name);
+}
+static bool trash_origin(const char *name, char *out, size_t n) {    /* where a trashed item came from */
+    char ip[PATH_MAX + 32], line[PATH_MAX * 3];
+    trash_info_path(ip, sizeof ip, name);
+    FILE *f = fopen(ip, "r");
+    bool ok = false;
+    while (f && fgets(line, sizeof line, f))
+        if (!strncmp(line, "Path=", 5)) {
+            line[strcspn(line, "\r\n")] = 0;
+            char *raw = g_uri_unescape_string(line + 5, NULL);
+            if (raw) { snprintf(out, n, "%s", raw); ok = true; g_free(raw); }
+        }
+    if (f) fclose(f);
+    return ok;
+}
+static void trash_restore(void) {
+    if (F.sel < 0) return;
+    char name[256], orig[PATH_MAX], src[PATH_MAX], dst[PATH_MAX], ip[PATH_MAX + 32];
+    snprintf(name, sizeof name, "%s", F.e[F.sel].name);
+    if (!trash_origin(name, orig, sizeof orig)) { snprintf(F.status, sizeof F.status, "Do not know where \"%s\" came from", name); return; }
+    char *dir = g_path_get_dirname(orig), *base = g_path_get_basename(orig);
+    const char *const mk[] = { "mkdir", "-p", dir, NULL };
+    run_wait(mk);
+    join(src, sizeof src, F.cwd, name);
+    free_name(dst, sizeof dst, dir, base);
+    int rc = rename(src, dst) == 0 ? 0 : ({ const char *const a[] = { "mv", "-n", src, dst, NULL }; run_wait(a); });
+    if (!rc) { trash_info_path(ip, sizeof ip, name); unlink(ip); }
+    load();
+    snprintf(F.status, sizeof F.status, rc ? "Could not restore \"%s\"" : "Restored \"%s\" to %s", name, dir);
+    g_free(dir);
+    g_free(base);
+}
+static void trash_empty(void) {
+    char t[PATH_MAX], files[PATH_MAX], info[PATH_MAX];
+    trash_path(t, sizeof t, "");
+    trash_path(files, sizeof files, "files");
+    trash_path(info, sizeof info, "info");
+    const char *const a[] = { "rm", "-rf", "--", files, info, NULL };
+    run_wait(a);
+    const char *const mk[] = { "mkdir", "-p", files, info, NULL };
+    run_wait(mk);
+    load();
+    snprintf(F.status, sizeof F.status, "The Trash is empty");
+}
+static int trash_count(void) {
+    char files[PATH_MAX];
+    trash_path(files, sizeof files, "files");
+    DIR *d = opendir(files);
+    int n = 0;
+    struct dirent *de;
+    while (d && (de = readdir(d))) if (strcmp(de->d_name, ".") && strcmp(de->d_name, "..")) n++;
+    if (d) closedir(d);
+    return n;
+}
+
+/* ---------- archives ---------- */
+static int archive_type(const char *name) {               /* 1 zip, 2 tar (any compression), 0 none */
+    const char *e = ext_of(name);
+    if (!strcasecmp(e, "zip")) return 1;
+    if (ext_in(e, "tar tgz txz tbz tbz2 tzst") || strcasestr(name, ".tar.")) return 2;
+    return 0;
+}
+static void extract(struct entry *e) {
+    char p[PATH_MAX], stem[256], dst[PATH_MAX];
+    join(p, sizeof p, F.cwd, e->name);
+    snprintf(stem, sizeof stem, "%s", e->name);
+    char *t = strcasestr(stem, ".tar.");
+    if (t) *t = 0;
+    else if ((t = strrchr(stem, '.')) && t != stem) *t = 0;
+    free_name(dst, sizeof dst, F.cwd, stem);
+    if (mkdir(dst, 0755)) { snprintf(F.status, sizeof F.status, "Cannot create %s", dst); return; }
+    int rc;
+    if (archive_type(e->name) == 1) { const char *const a[] = { "python3", "-m", "zipfile", "-e", p, dst, NULL }; rc = run_wait(a); }
+    else { const char *const a[] = { "tar", "-xf", p, "-C", dst, NULL }; rc = run_wait(a); }
+    const char *b = strrchr(dst, '/') + 1;
+    char keep[256];
+    snprintf(keep, sizeof keep, "%s", b);
+    load();
+    for (int i = 0; i < F.n; i++) if (!strcmp(F.e[i].name, keep)) F.sel = i;
+    snprintf(F.status, sizeof F.status, rc ? "Could not extract everything from \"%s\"" : "Extracted \"%s\" to %s", e->name, keep);
+}
+static void compress(struct entry *e) {
+    char src[PATH_MAX], zipname[300], dst[PATH_MAX];
+    join(src, sizeof src, F.cwd, e->name);
+    snprintf(zipname, sizeof zipname, "%s.zip", e->name);
+    free_name(dst, sizeof dst, F.cwd, zipname);
+    const char *const a[] = { "python3", "-m", "zipfile", "-c", dst, src, NULL };
+    int rc = run_wait(a);
+    char keep[256];
+    snprintf(keep, sizeof keep, "%s", strrchr(dst, '/') + 1);
+    load();
+    for (int i = 0; i < F.n; i++) if (!strcmp(F.e[i].name, keep)) F.sel = i;
+    snprintf(F.status, sizeof F.status, rc ? "Could not compress \"%s\"" : "Made %s", rc ? e->name : keep);
+}
+
+/* ---------- thumbnails (pictures: gdk-pixbuf, videos: a frame from ffmpeg, cached in ~/.cache) ---------- */
+struct thumb { char path[PATH_MAX]; time_t mtime; cairo_surface_t *s; bool failed, pending; };
+static struct thumb TH[192];
+static int nth_next;
+static bool thumbs_pending;
+static cairo_surface_t *pixbuf_surface(GdkPixbuf *pb) {
+    int w = gdk_pixbuf_get_width(pb), h = gdk_pixbuf_get_height(pb), ch = gdk_pixbuf_get_n_channels(pb);
+    int rs = gdk_pixbuf_get_rowstride(pb);
+    const guchar *px = gdk_pixbuf_read_pixels(pb);
+    cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, w, h);
+    unsigned char *d = cairo_image_surface_get_data(s);
+    int ds = cairo_image_surface_get_stride(s);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const guchar *p = px + y * rs + x * ch;
+            unsigned a = ch == 4 ? p[3] : 255;
+            uint32_t v = a << 24 | (p[0] * a / 255) << 16 | (p[1] * a / 255) << 8 | (p[2] * a / 255);
+            *(uint32_t *)(d + y * ds + x * 4) = v;
+        }
+    cairo_surface_mark_dirty(s);
+    return s;
+}
+static void thumb_cache_file(char *out, size_t n, const char *path, time_t mtime) {
+    char key[PATH_MAX + 32];
+    snprintf(key, sizeof key, "%s:%ld", path, (long)mtime);
+    char *md5 = g_compute_checksum_for_string(G_CHECKSUM_MD5, key, -1);
+    const char *home = getenv("HOME");
+    snprintf(out, n, "%s/.cache/vana-thumbs/%s.png", home ? home : "/root", md5);
+    g_free(md5);
+}
+static cairo_surface_t *thumb_get(const char *path, struct entry *e, int *budget) {
+    if (e->kind != K_IMAGE && e->kind != K_VIDEO) return NULL;
+    for (int i = 0; i < (int)(sizeof TH / sizeof TH[0]); i++) {
+        struct thumb *t = &TH[i];
+        if (t->mtime != e->mtime || strcmp(t->path, path)) continue;
+        if (t->pending) {                                  /* ffmpeg still working? */
+            char cf[PATH_MAX];
+            thumb_cache_file(cf, sizeof cf, path, e->mtime);
+            if (access(cf, R_OK) == 0) {
+                t->pending = false;
+                t->s = cairo_image_surface_create_from_png(cf);
+                if (cairo_surface_status(t->s)) { cairo_surface_destroy(t->s); t->s = NULL; t->failed = true; }
+            } else thumbs_pending = true;
+        }
+        return t->s;
+    }
+    if (*budget <= 0) { thumbs_pending = true; return NULL; }
+    (*budget)--;
+    struct thumb *t = &TH[nth_next];
+    nth_next = (nth_next + 1) % (int)(sizeof TH / sizeof TH[0]);
+    if (t->s) cairo_surface_destroy(t->s);
+    memset(t, 0, sizeof *t);
+    snprintf(t->path, sizeof t->path, "%s", path);
+    t->mtime = e->mtime;
+    if (e->kind == K_IMAGE) {
+        if (e->size > 40 << 20) { t->failed = true; return NULL; }
+        GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(path, 144, 120, TRUE, NULL);
+        if (!pb) { t->failed = true; return NULL; }
+        GdkPixbuf *o = gdk_pixbuf_apply_embedded_orientation(pb);
+        t->s = pixbuf_surface(o ? o : pb);
+        if (o) g_object_unref(o);
+        g_object_unref(pb);
+        return t->s;
+    }
+    char cf[PATH_MAX];
+    thumb_cache_file(cf, sizeof cf, path, e->mtime);
+    if (access(cf, R_OK) == 0) {
+        t->s = cairo_image_surface_create_from_png(cf);
+        if (cairo_surface_status(t->s)) { cairo_surface_destroy(t->s); t->s = NULL; t->failed = true; }
+        return t->s;
+    }
+    if (!have("ffmpeg")) { t->failed = true; return NULL; }
+    char dir[PATH_MAX], tmp[PATH_MAX + 8];
+    snprintf(dir, sizeof dir, "%s", cf);
+    *strrchr(dir, '/') = 0;
+    const char *const mk[] = { "mkdir", "-p", dir, NULL };
+    run_wait(mk);
+    snprintf(tmp, sizeof tmp, "%s.tmp.png", cf);
+    char cmd[PATH_MAX * 4];
+    char *qp = g_shell_quote(path), *qt = g_shell_quote(tmp), *qc = g_shell_quote(cf);
+    snprintf(cmd, sizeof cmd, "ffmpeg -nostdin -loglevel quiet -y -ss 1 -i %s -frames:v 1 -vf scale=160:-2 %s "
+             "|| ffmpeg -nostdin -loglevel quiet -y -i %s -frames:v 1 -vf scale=160:-2 %s; mv -f %s %s 2>/dev/null || touch %s",
+             qp, qt, qp, qt, qt, qc, qc);
+    g_free(qp); g_free(qt); g_free(qc);
+    const char *const a[] = { "sh", "-c", cmd, NULL };
+    run_bg(a);
+    t->pending = true;
+    thumbs_pending = true;
+    return NULL;
+}
+static void draw_thumb(cairo_t *cr, cairo_surface_t *s, double x, double y, double bw, double bh) {
+    double iw = cairo_image_surface_get_width(s), ih = cairo_image_surface_get_height(s);
+    if (iw < 1 || ih < 1) return;
+    double sc = fmin(bw / iw, bh / ih), dw = iw * sc, dh = ih * sc, dx = x + (bw - dw) / 2, dy = y + (bh - dh) / 2;
+    cairo_save(cr);
+    cairo_rectangle(cr, dx, dy, dw, dh);
+    cairo_clip(cr);
+    cairo_translate(cr, dx, dy);
+    cairo_scale(cr, sc, sc);
+    cairo_set_source_surface(cr, s, 0, 0);
+    cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+    cairo_paint(cr);
+    cairo_restore(cr);
+    cairo_set_source_rgba(cr, CYAN, 0.7);
+    cairo_set_line_width(cr, 1);
+    cairo_rectangle(cr, dx + 0.5, dy + 0.5, dw - 1, dh - 1);
+    cairo_stroke(cr);
 }
 
 /* ---------- icons ---------- */
@@ -355,6 +614,13 @@ static int places(struct place *p, int max) {
         snprintf(p[n].path, sizeof p[n].path, "%s", path);
         p[n++].glyph = (int)i;
     }
+    if (n < max) {
+        snprintf(p[n].label, sizeof p[n].label, "Trash");
+        trash_path(p[n].path, sizeof p[n].path, "files");
+        const char *const mk[] = { "mkdir", "-p", p[n].path, NULL };
+        if (access(p[n].path, F_OK)) run_wait(mk);
+        p[n++].glyph = 9;
+    }
     snprintf(p[n].label, sizeof p[n].label, "Computer");
     snprintf(p[n].path, sizeof p[n].path, "/");
     p[n++].glyph = 10;
@@ -374,7 +640,9 @@ static int places(struct place *p, int max) {
 }
 
 /* ---------- drawing ---------- */
+static void props_dialog(vui *u, cairo_t *cr, int w, int h);
 static void dialog(vui *u, cairo_t *cr, int w, int h) {
+    if (F.dlg == D_PROPS) { props_dialog(u, cr, w, h); return; }
     cairo_set_source_rgba(cr, NIGHT, 0.6);
     cairo_paint(cr);
     double dw = 460, dh = F.dlg == D_INFO ? 190 : 180, dx = (w - dw) / 2, dy = (h - dh) / 2;
@@ -384,10 +652,11 @@ static void dialog(vui *u, cairo_t *cr, int w, int h) {
     cairo_fill(cr);
     vui_panel(cr, dx, dy, dw, dh, 18);
     const char *title = F.dlg == D_RENAME ? "Rename" : F.dlg == D_NEWDIR ? "New folder" :
-                        F.dlg == D_DELETE ? "Delete" : "Files";
+                        F.dlg == D_NEWFILE ? "New text file" : F.dlg == D_DELETE ? "Delete" :
+                        F.dlg == D_EMPTY ? "Empty Trash" : "Files";
     text(cr, title, "DejaVu Sans Bold Oblique 17px", dx + 24, dy + 32, 0, 0.93, 0.93, 1, 1, 0);
     bool ok = false, cancel = vui_key(u, XKB_KEY_Escape);
-    if (F.dlg == D_RENAME || F.dlg == D_NEWDIR) {
+    if (F.dlg == D_RENAME || F.dlg == D_NEWDIR || F.dlg == D_NEWFILE) {
         vui_focus(u, 900);
         ok = vui_entry(u, cr, 900, dx + 24, dy + 62, dw - 48, 40, F.dlg_buf, sizeof F.dlg_buf, "Name", false);
     } else vui_wrap(cr, F.dlg_msg, dx + 24, dy + 56, dw - 48, 4, 0.9);
@@ -396,16 +665,29 @@ static void dialog(vui *u, cairo_t *cr, int w, int h) {
         if (vui_button(u, cr, dx + dw - 134, by, 110, 36, "OK", VUI_PRIMARY) || vui_key(u, XKB_KEY_Return)) cancel = true;
     } else {
         if (vui_button(u, cr, dx + dw - 254, by, 110, 36, "Cancel", VUI_NORMAL)) cancel = true;
-        const char *lbl = F.dlg == D_DELETE ? "Delete" : F.dlg == D_NEWDIR ? "Create" : "Rename";
-        if (vui_button(u, cr, dx + dw - 134, by, 110, 36, lbl, F.dlg == D_DELETE ? VUI_DANGER : VUI_PRIMARY)) ok = true;
-        if (F.dlg == D_DELETE && vui_key(u, XKB_KEY_Return)) ok = true;
+        bool danger = F.dlg == D_DELETE || F.dlg == D_EMPTY;
+        const char *lbl = F.dlg == D_DELETE ? "Delete" : F.dlg == D_EMPTY ? "Empty" :
+                          F.dlg == D_NEWDIR || F.dlg == D_NEWFILE ? "Create" : "Rename";
+        if (vui_button(u, cr, dx + dw - 134, by, 110, 36, lbl, danger ? VUI_DANGER : VUI_PRIMARY)) ok = true;
+        if (danger && vui_key(u, XKB_KEY_Return)) ok = true;
     }
     if (ok) {
-        if (F.dlg == D_DELETE) do_delete();
+        if (F.dlg == D_DELETE) {
+            char ip[PATH_MAX + 32], name[256];
+            snprintf(name, sizeof name, "%s", F.sel >= 0 ? F.e[F.sel].name : "");
+            bool t = in_trash();
+            do_delete();
+            if (t && name[0]) { trash_info_path(ip, sizeof ip, name); unlink(ip); }
+        } else if (F.dlg == D_EMPTY) trash_empty();
         else if (F.dlg_buf[0] && !strchr(F.dlg_buf, '/')) {
             char p[PATH_MAX];
             join(p, sizeof p, F.cwd, F.dlg_buf);
             if (F.dlg == D_NEWDIR && mkdir(p, 0755)) snprintf(F.status, sizeof F.status, "Cannot create folder: %s", strerror(errno));
+            if (F.dlg == D_NEWFILE) {
+                int fd = open(p, O_WRONLY | O_CREAT | O_EXCL, 0644);
+                if (fd < 0) snprintf(F.status, sizeof F.status, "Cannot create file: %s", strerror(errno));
+                else close(fd);
+            }
             if (F.dlg == D_RENAME && F.sel >= 0) {
                 char old[PATH_MAX];
                 join(old, sizeof old, F.cwd, F.e[F.sel].name);
@@ -422,47 +704,195 @@ static void dialog(vui *u, cairo_t *cr, int w, int h) {
     vui_redraw(u);
 }
 
+enum act { A_OPEN, A_NOTEPAD, A_VIEWER, A_BROWSER, A_TERMINAL, A_RENAME, A_COPY, A_CUT, A_COPYPATH, A_COMPRESS,
+           A_EXTRACT, A_TRASH, A_DELETE, A_PROPS, A_RESTORE, A_NEWDIR, A_NEWFILE, A_PASTE, A_TERMHERE, A_HIDDEN,
+           A_EMPTY, A_SEP };
+static void ask_delete(void) {
+    F.dlg = D_DELETE;
+    snprintf(F.dlg_msg, sizeof F.dlg_msg, "Delete \"%s\" for good? This cannot be undone.", F.e[F.sel].name);
+}
+static void act(vui *u, enum act a) {
+    char p[PATH_MAX] = "";
+    struct entry *e = F.sel >= 0 ? &F.e[F.sel] : NULL;
+    if (e) join(p, sizeof p, F.cwd, e->name);
+    switch (a) {
+    case A_OPEN: if (e) open_entry(e); break;
+    case A_NOTEPAD: { const char *const v[] = { "vana-notepad", p, NULL }; run_bg(v); break; }
+    case A_VIEWER: { const char *const v[] = { "vana-viewer", p, NULL }; run_bg(v); break; }
+    case A_BROWSER: {
+        char *uri = g_filename_to_uri(p, NULL, NULL);
+        const char *const v[] = { "vana-browser", uri ? uri : p, NULL };
+        run_bg(v);
+        g_free(uri);
+        break;
+    }
+    case A_TERMINAL: { const char *const v[] = { "foot", "-D", F.cwd, "--hold", p, NULL }; run_bg(v); break; }
+    case A_RENAME: F.dlg = D_RENAME; snprintf(F.dlg_buf, sizeof F.dlg_buf, "%s", e->name); break;
+    case A_COPY: case A_CUT:
+        snprintf(F.clip, sizeof F.clip, "%s", p);
+        F.clip_cut = a == A_CUT;
+        snprintf(F.status, sizeof F.status, "%s \"%s\" — paste with Ctrl+V", a == A_CUT ? "Cut" : "Copied", e->name);
+        break;
+    case A_COPYPATH: vui_copy(u, p); snprintf(F.status, sizeof F.status, "Copied the path: %s", p); break;
+    case A_COMPRESS: compress(e); break;
+    case A_EXTRACT: extract(e); break;
+    case A_TRASH: trash_selected(); break;
+    case A_DELETE: ask_delete(); break;
+    case A_PROPS: F.dlg = D_PROPS; break;
+    case A_RESTORE: trash_restore(); break;
+    case A_NEWDIR: F.dlg = D_NEWDIR; snprintf(F.dlg_buf, sizeof F.dlg_buf, "New folder"); break;
+    case A_NEWFILE: F.dlg = D_NEWFILE; snprintf(F.dlg_buf, sizeof F.dlg_buf, "New text file.txt"); break;
+    case A_PASTE: paste(); break;
+    case A_TERMHERE: { const char *const v[] = { "foot", "-D", F.cwd, NULL }; run_bg(v); break; }
+    case A_HIDDEN: F.hidden = !F.hidden; load(); break;
+    case A_EMPTY:
+        F.dlg = D_EMPTY;
+        snprintf(F.dlg_msg, sizeof F.dlg_msg, "Delete everything in the Trash for good? This cannot be undone.");
+        break;
+    case A_SEP: break;
+    }
+}
 static void context_menu(vui *u, cairo_t *cr, int w, int h) {
-    static const char *item_labels[] = { "Open", "Rename", "Copy", "Cut", "Delete" };
-    static const char *bg_labels[] = { "New folder", "Paste", "Open terminal here", "Show hidden files" };
-    const char **labels = F.menu == M_ITEM ? item_labels : bg_labels;
-    int n = F.menu == M_ITEM ? 5 : 4;
-    double mw = 210, rh = 34, mh = n * rh + 12, x = F.menu_x, y = F.menu_y;
+    struct { const char *label; enum act a; bool dim; } it[24];
+    int n = 0;
+#define ADD(l, x, d) do { it[n].label = (l); it[n].a = (x); it[n].dim = (d); n++; } while (0)
+    struct entry *e = F.sel >= 0 ? &F.e[F.sel] : NULL;
+    bool trash = in_trash();
+    if (F.menu == M_ITEM && e) {
+        if (trash) {
+            ADD("Restore", A_RESTORE, false);
+            ADD("Delete for good", A_DELETE, false);
+            ADD("", A_SEP, false);
+            ADD("Properties", A_PROPS, false);
+        } else {
+            ADD(e->kind == K_DIR ? "Open" : e->kind == K_EXE ? "Run with Wine" : "Open", A_OPEN, false);
+            bool html = ext_in(ext_of(e->name), "html htm xhtml svg");
+            if (e->kind != K_DIR && (e->kind == K_TEXT || e->kind == K_SCRIPT || e->kind == K_FILE || html))
+                ADD("Open with Notepad", A_NOTEPAD, false);
+            if (e->kind == K_IMAGE || e->kind == K_VIDEO || e->kind == K_AUDIO) ADD("Open in Viewer", A_VIEWER, false);
+            if (html || e->kind == K_IMAGE || !strcasecmp(ext_of(e->name), "pdf")) ADD("Open in Browser", A_BROWSER, false);
+            if ((e->kind == K_SCRIPT || e->kind == K_FILE) && access(F.cwd, R_OK) == 0) ADD("Run in terminal", A_TERMINAL, false);
+            if (archive_type(e->name)) ADD("Extract here", A_EXTRACT, false);
+            ADD("", A_SEP, false);
+            ADD("Cut", A_CUT, false);
+            ADD("Copy", A_COPY, false);
+            ADD("Copy path", A_COPYPATH, false);
+            ADD("Rename", A_RENAME, false);
+            if (!archive_type(e->name) || e->kind == K_DIR) ADD("Compress to .zip", A_COMPRESS, false);
+            ADD("", A_SEP, false);
+            ADD("Move to Trash", A_TRASH, false);
+            ADD("Delete for good", A_DELETE, false);
+            ADD("Properties", A_PROPS, false);
+        }
+    } else if (trash) {
+        ADD("Empty Trash", A_EMPTY, trash_count() == 0);
+        ADD(F.hidden ? "Hide hidden files" : "Show hidden files", A_HIDDEN, false);
+    } else {
+        ADD("New folder", A_NEWDIR, false);
+        ADD("New text file", A_NEWFILE, false);
+        ADD("Paste", A_PASTE, !F.clip[0]);
+        ADD("", A_SEP, false);
+        ADD("Open terminal here", A_TERMHERE, false);
+        ADD(F.hidden ? "Hide hidden files" : "Show hidden files", A_HIDDEN, false);
+    }
+#undef ADD
+    double mw = 220, rh = 32, sh = 9, mh = 12;
+    for (int i = 0; i < n; i++) mh += it[i].a == A_SEP ? sh : rh;
+    double x = F.menu_x, y = F.menu_y;
     if (x + mw > w) x = w - mw - 4;
     if (y + mh > h) y = h - mh - 4;
+    if (y < 4) y = 4;
     vui_panel(cr, x, y, mw, mh, 10);
-    cairo_set_source_rgba(cr, NIGHT, 0.92);
+    cairo_set_source_rgba(cr, NIGHT, 0.94);
     cairo_rectangle(cr, x + 2, y + 2, mw - 4, mh - 4);
     cairo_fill(cr);
     vui_panel(cr, x, y, mw, mh, 10);
     int hit = -1;
+    double ry = y + 6;
     for (int i = 0; i < n; i++) {
-        double ry = y + 6 + i * rh;
-        bool dim = F.menu == M_BG && i == 1 && !F.clip[0];
-        if (vui_row(u, cr, x + 4, ry, mw - 8, rh, false) && !dim) hit = i;
-        char lbl[64];
-        snprintf(lbl, sizeof lbl, "%s", labels[i]);
-        if (F.menu == M_BG && i == 3 && F.hidden) snprintf(lbl, sizeof lbl, "Hide hidden files");
-        text(cr, lbl, "DejaVu Sans 13px", x + 20, ry + rh / 2, mw - 30, 1, 1, 1, dim ? 0.35 : 0.95, 0);
+        if (it[i].a == A_SEP) {
+            cairo_set_source_rgba(cr, CYAN, 0.25);
+            cairo_rectangle(cr, x + 14, ry + sh / 2, mw - 28, 1);
+            cairo_fill(cr);
+            ry += sh;
+            continue;
+        }
+        if (vui_row(u, cr, x + 4, ry, mw - 8, rh, false) && !it[i].dim) hit = i;
+        bool danger = it[i].a == A_DELETE || it[i].a == A_EMPTY;
+        text(cr, it[i].label, "DejaVu Sans 13px", x + 20, ry + rh / 2, mw - 30, danger ? 1.0 : 1, danger ? 0.45 : 1,
+             danger ? 0.7 : 1, it[i].dim ? 0.35 : 0.95, 0);
+        ry += rh;
     }
-    bool outside = vui_clicked(u, 0, 0, w, h) && !vui_hover(u, x, y, mw, mh);
+    bool outside = (vui_clicked(u, 0, 0, w, h) || vui_rclicked(u, 0, 0, w, h)) && !vui_hover(u, x, y, mw, mh);
     if (hit >= 0 || outside || vui_key(u, XKB_KEY_Escape)) {
-        enum menu_kind m = F.menu;
         F.menu = M_NONE;
-        char p[PATH_MAX];
-        if (m == M_ITEM && F.sel >= 0) {
-            join(p, sizeof p, F.cwd, F.e[F.sel].name);
-            if (hit == 0) open_entry(&F.e[F.sel]);
-            if (hit == 1) { F.dlg = D_RENAME; snprintf(F.dlg_buf, sizeof F.dlg_buf, "%s", F.e[F.sel].name); }
-            if (hit == 2 || hit == 3) { snprintf(F.clip, sizeof F.clip, "%s", p); F.clip_cut = hit == 3; }
-            if (hit == 4) { F.dlg = D_DELETE; snprintf(F.dlg_msg, sizeof F.dlg_msg, "Delete \"%s\" for good? This cannot be undone.", F.e[F.sel].name); }
-        } else if (m == M_BG) {
-            if (hit == 0) { F.dlg = D_NEWDIR; snprintf(F.dlg_buf, sizeof F.dlg_buf, "New folder"); }
-            if (hit == 1) paste();
-            if (hit == 2) { const char *const a[] = { "foot", "-D", F.cwd, NULL }; run_bg(a); }
-            if (hit == 3) { F.hidden = !F.hidden; load(); }
+        if (hit >= 0) act(u, it[hit].a);
+    }
+    vui_redraw(u);
+}
+
+/* properties of the selected item */
+static void props_dialog(vui *u, cairo_t *cr, int w, int h) {
+    struct entry *e = F.sel >= 0 ? &F.e[F.sel] : NULL;
+    if (!e) { F.dlg = D_NONE; return; }
+    static char cached[PATH_MAX];
+    static char dsize[64];
+    char p[PATH_MAX];
+    join(p, sizeof p, F.cwd, e->name);
+    if (strcmp(cached, p)) {                                /* folder size: du once per item */
+        snprintf(cached, sizeof cached, "%s", p);
+        dsize[0] = 0;
+        if (e->kind == K_DIR) {
+            char *q = g_shell_quote(p), cmd[PATH_MAX + 64];
+            snprintf(cmd, sizeof cmd, "du -sb %s 2>/dev/null; find %s -mindepth 1 2>/dev/null | wc -l", q, q);
+            g_free(q);
+            FILE *f = popen(cmd, "r");
+            long long bytes = 0, items = 0;
+            if (f) { if (fscanf(f, "%lld%*[^\n]%lld", &bytes, &items) < 1) bytes = 0; pclose(f); }
+            char hb[32];
+            human((off_t)bytes, hb, sizeof hb);
+            snprintf(dsize, sizeof dsize, "%s (%lld items)", hb, items);
         }
     }
+    struct stat st;
+    bool ok = lstat(p, &st) == 0;
+    static const char *kinds[] = { [K_DIR] = "Folder", [K_FILE] = "File", [K_TEXT] = "Text", [K_IMAGE] = "Picture",
+                                   [K_AUDIO] = "Music / sound", [K_VIDEO] = "Video", [K_ARCHIVE] = "Archive",
+                                   [K_EXE] = "Windows program", [K_SCRIPT] = "Script", [K_DOC] = "Document" };
+    char size[64], mod[64] = "", perm[16] = "----------", owner[96] = "", where[PATH_MAX] = "";
+    if (e->kind == K_DIR) snprintf(size, sizeof size, "%s", dsize);
+    else { human(e->size, size, sizeof size); char b[32]; snprintf(b, sizeof b, " (%lld bytes)", (long long)e->size); strncat(size, b, sizeof size - strlen(size) - 1); }
+    if (ok) {
+        struct tm t;
+        localtime_r(&st.st_mtime, &t);
+        strftime(mod, sizeof mod, "%A, %d. %B %Y, %H:%M", &t);
+        const char *c = "rwxrwxrwx";
+        perm[0] = S_ISDIR(st.st_mode) ? 'd' : S_ISLNK(st.st_mode) ? 'l' : '-';
+        for (int i = 0; i < 9; i++) perm[i + 1] = st.st_mode & (0400 >> i) ? c[i] : '-';
+        struct passwd *pw = getpwuid(st.st_uid);
+        struct group *gr = getgrgid(st.st_gid);
+        snprintf(owner, sizeof owner, "%s / %s", pw ? pw->pw_name : "?", gr ? gr->gr_name : "?");
+    }
+    if (in_trash()) trash_origin(e->name, where, sizeof where);
+    else snprintf(where, sizeof where, "%s", F.cwd);
+    cairo_set_source_rgba(cr, NIGHT, 0.6);
+    cairo_paint(cr);
+    double dw = 520, dh = 330, dx = (w - dw) / 2, dy = (h - dh) / 2;
+    vui_panel(cr, dx, dy, dw, dh, 18);
+    cairo_set_source_rgba(cr, NIGHT, 0.94);
+    cairo_rectangle(cr, dx + 2, dy + 2, dw - 4, dh - 4);
+    cairo_fill(cr);
+    vui_panel(cr, dx, dy, dw, dh, 18);
+    file_icon(cr, e, dx + 22, dy + 18, 52);
+    text(cr, e->name, "DejaVu Sans Bold Oblique 17px", dx + 88, dy + 44, dw - 110, 0.93, 0.93, 1, 1, 0);
+    const char *lab[] = { "Type", "Size", "Modified", in_trash() ? "Came from" : "Folder", "Owner", "Permissions" };
+    const char *val[] = { e->link ? "Link" : kinds[e->kind], size, mod, where, owner, perm };
+    for (int i = 0; i < 6; i++) {
+        text(cr, lab[i], "DejaVu Sans Bold 12px", dx + 28, dy + 100 + i * 30, 110, CYAN, 0.9, 0);
+        text(cr, val[i], i == 5 ? "DejaVu Sans Mono 12px" : "DejaVu Sans 12px", dx + 140, dy + 100 + i * 30, dw - 170, 1, 1, 1, 0.92, 0);
+    }
+    if (vui_button(u, cr, dx + dw - 134, dy + dh - 56, 110, 36, "Close", VUI_PRIMARY) || vui_key(u, XKB_KEY_Escape) ||
+        vui_key(u, XKB_KEY_Return)) { F.dlg = D_NONE; cached[0] = 0; }
     vui_redraw(u);
 }
 
@@ -508,6 +938,16 @@ static void sidebar(vui *u, cairo_t *cr, int h) {
             cairo_stroke(cr);
             cairo_arc(cr, 37, y + 17.5, 2, 0, 2 * M_PI);
             cairo_fill(cr);
+        } else if (pl[i].glyph == 9) {                    /* trash can */
+            bool full = trash_count() > 0;
+            cairo_set_source_rgba(cr, full ? 1.0 : 0.25, full ? 0.17 : 0.84, full ? 0.84 : 1.0, 0.95);
+            cairo_set_line_width(cr, 1.6);
+            cairo_move_to(cr, 22, y + 11); cairo_line_to(cr, 42, y + 11);
+            cairo_move_to(cr, 28, y + 11); cairo_line_to(cr, 29, y + 8); cairo_line_to(cr, 35, y + 8); cairo_line_to(cr, 36, y + 11);
+            cairo_move_to(cr, 24, y + 13); cairo_line_to(cr, 26, y + 28); cairo_line_to(cr, 38, y + 28); cairo_line_to(cr, 40, y + 13);
+            cairo_move_to(cr, 30, y + 16); cairo_line_to(cr, 30, y + 25);
+            cairo_move_to(cr, 34, y + 16); cairo_line_to(cr, 34, y + 25);
+            cairo_stroke(cr);
         } else file_icon(cr, &fake, 20, y + 6, 22);
         text(cr, pl[i].label, "DejaVu Sans 13px", 52, y + 17, SIDE_W - 66, 1, 1, 1, 0.95, 0);
         y += 36;
@@ -622,6 +1062,8 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     double maxs = fmax(0, content_h - ah);
     F.scroll = fmin(fmax(F.scroll, 0), maxs);
     bool item_hit = false;
+    int budget = 4;                                        /* thumbnails made per frame (the rest next frame) */
+    thumbs_pending = false;
     if (F.list_view) {
         text(cr, "Name", "DejaVu Sans Bold 11px", cx + 56, ay + 16, 0, CYAN, 0.9, 0);
         text(cr, "Size", "DejaVu Sans Bold 11px", cx + cw - 280, ay + 16, 0, CYAN, 0.9, 0);
@@ -653,8 +1095,12 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
         if (vis_hit && vui_rclicked(u, x, y, iw, ih)) {
             F.sel = i; F.menu = M_ITEM; F.menu_x = vui_mouse_x(u); F.menu_y = vui_mouse_y(u); item_hit = true;
         }
+        char tp[PATH_MAX];
+        join(tp, sizeof tp, F.cwd, e->name);
+        cairo_surface_t *th = thumb_get(tp, e, &budget);
         if (F.list_view) {
-            file_icon(cr, e, x + 12, y + 4, 26);
+            if (th) draw_thumb(cr, th, x + 10, y + 3, 30, 28);
+            else file_icon(cr, e, x + 12, y + 4, 26);
             text(cr, e->name, "DejaVu Sans 13px", x + 44, y + ih / 2, iw - 360, 1, 1, 1, 0.95, 0);
             char sz[32] = "", tm[32];
             if (e->kind != K_DIR) human(e->size, sz, sizeof sz);
@@ -664,7 +1110,19 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
             text(cr, sz, "DejaVu Sans 12px", cx + cw - 280, y + ih / 2, 100, 1, 1, 1, 0.75, 0);
             text(cr, tm, "DejaVu Sans 12px", cx + cw - 170, y + ih / 2, 160, 1, 1, 1, 0.75, 0);
         } else {
-            file_icon(cr, e, x + (iw - 60) / 2, y + 6, 60);
+            if (th) {
+                draw_thumb(cr, th, x + 6, y + 4, iw - 12, 64);
+                if (e->kind == K_VIDEO) {                    /* play mark on video thumbnails */
+                    double mx = x + iw / 2, my = y + 36;
+                    cairo_arc(cr, mx, my, 12, 0, 2 * M_PI);
+                    cairo_set_source_rgba(cr, NIGHT, 0.7);
+                    cairo_fill(cr);
+                    cairo_move_to(cr, mx - 4, my - 6); cairo_line_to(cr, mx + 7, my); cairo_line_to(cr, mx - 4, my + 6);
+                    cairo_close_path(cr);
+                    cairo_set_source_rgb(cr, 1, 1, 1);
+                    cairo_fill(cr);
+                }
+            } else file_icon(cr, e, x + (iw - 60) / 2, y + 6, 60);
             PangoLayout *l = pango_cairo_create_layout(cr);
             PangoFontDescription *fd = pango_font_description_from_string("DejaVu Sans 12px");
             pango_layout_set_font_description(l, fd);
@@ -681,7 +1139,9 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
             g_object_unref(l);
         }
     }
-    if (F.n == 0) text(cr, "This folder is empty", "DejaVu Sans Oblique 14px", cx, ay + 60, cw, 1, 1, 1, 0.5, 1);
+    if (thumbs_pending) vui_every(u, 400); else vui_every(u, 0);
+    if (F.n == 0 && in_trash()) text(cr, "The Trash is empty",  "DejaVu Sans Oblique 14px", cx, ay + 60, cw, 1, 1, 1, 0.5, 1);
+    else if (F.n == 0) text(cr, "This folder is empty", "DejaVu Sans Oblique 14px", cx, ay + 60, cw, 1, 1, 1, 0.5, 1);
     if (!modal && !item_hit) {
         if (vui_clicked(u, cx, ay, cw, ah)) F.sel = -1;
         if (vui_rclicked(u, cx, ay, cw, ah)) { F.sel = -1; F.menu = M_BG; F.menu_x = vui_mouse_x(u); F.menu_y = vui_mouse_y(u); }
@@ -722,8 +1182,8 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     if (!modal) {
         if (vui_key(u, XKB_KEY_F2) && F.sel >= 0) { F.dlg = D_RENAME; snprintf(F.dlg_buf, sizeof F.dlg_buf, "%s", F.e[F.sel].name); }
         if (vui_key(u, XKB_KEY_Delete) && F.sel >= 0) {
-            F.dlg = D_DELETE;
-            snprintf(F.dlg_msg, sizeof F.dlg_msg, "Delete \"%s\" for good? This cannot be undone.", F.e[F.sel].name);
+            if (in_trash()) ask_delete();
+            else trash_selected();
         }
         if (vui_ctrl(u)) {
             for (int cut = 0; cut < 2; cut++)
@@ -735,6 +1195,7 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
             if (vui_key(u, XKB_KEY_v)) paste();
             if (vui_key(u, XKB_KEY_h)) { F.hidden = !F.hidden; load(); }
             if (vui_key(u, XKB_KEY_l)) vui_focus(u, 1);
+            if (vui_key(u, XKB_KEY_n)) act(u, A_NEWDIR);
         }
         if (vui_key(u, XKB_KEY_Return) && F.sel >= 0) open_entry(&F.e[F.sel]);
         int step = F.list_view ? 1 : cols;
@@ -746,7 +1207,15 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     }
     if (F.menu != M_NONE) context_menu(u, cr, w, h);
     if (F.dlg != D_NONE) dialog(u, cr, w, h);
-    vui_set_title(u, F.cwd);
+    if (in_trash()) vui_set_title(u, "Trash");
+    else {
+        const char *home = getenv("HOME");
+        size_t hl = home ? strlen(home) : 0;
+        char t[PATH_MAX + 2];
+        if (hl > 1 && !strncmp(F.cwd, home, hl) && (F.cwd[hl] == '/' || !F.cwd[hl])) snprintf(t, sizeof t, "~%s", F.cwd + hl);
+        else snprintf(t, sizeof t, "%s", F.cwd);
+        vui_set_title(u, t);
+    }
 }
 
 int main(int argc, char **argv) {
@@ -759,6 +1228,22 @@ int main(int argc, char **argv) {
         char p[PATH_MAX];
         snprintf(p, sizeof p, "%s/%s", home, std[i]);
         mkdir(p, 0755);
+    }
+    if (argc > 2 && !strcmp(argv[1], "--open")) {          /* open one file like a double click, no window */
+        char *dir = g_path_get_dirname(argv[2]), *base = g_path_get_basename(argv[2]);
+        snprintf(F.cwd, sizeof F.cwd, "%s", dir);
+        struct stat st;
+        struct entry e = {0};
+        snprintf(e.name, sizeof e.name, "%s", base);
+        bool ok = stat(argv[2], &st) == 0;
+        e.kind = kind_of(base, ok && S_ISDIR(st.st_mode), ok ? st.st_mode : 0);
+        e.size = ok ? st.st_size : 0;
+        g_free(dir);
+        g_free(base);
+        if (e.kind == K_DIR) { const char *const a[] = { "vana-files", argv[2], NULL }; run_bg(a); return 0; }
+        open_entry(&e);
+        if (F.dlg == D_INFO) { const char *const a[] = { "vana-notify", "Files", F.dlg_msg, NULL }; run_bg(a); }
+        return 0;
     }
     go(argc > 1 ? argv[1] : home, true);
     vui *u = vui_create("vana-files", "Files", 980, 620);

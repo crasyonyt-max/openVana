@@ -7,6 +7,8 @@
  *        Super+Q / Alt+F4 close window        Alt+Tab       next window
  *        Super+Up         maximise            Super+Down    minimise
  *        Super+L          lock screen         Super+A       quick settings
+ *        Super+Left/Right window to the left / right half (or drag it to a screen edge)
+ *        Super+E          Files               Print / Shift+Print  screenshot (screen / area)
  *        Ctrl+Alt+F1..F6  switch console      Ctrl+Alt+Backspace  log out
  *
  * "vanawm --greeter" is the login screen (started as root by vana-login): it shows only the
@@ -41,6 +43,7 @@
 #include <wlr/types/wlr_xdg_output_v1.h>
 #include <wlr/util/log.h>
 #include "vanawm.h"
+#include "gfx.h"
 
 #define TERMINAL "foot"
 
@@ -86,6 +89,9 @@ void spawn(const char *cmd) {
     if (fork() == 0) {
         setsid();
         signal(SIGCHLD, SIG_DFL);                 /* vanawm ignores it; children must not inherit that */
+        sigset_t none;
+        sigemptyset(&none);
+        sigprocmask(SIG_SETMASK, &none, NULL);
         execl("/bin/sh", "/bin/sh", "-c", cmd, (char *)NULL);
         _exit(127);
     }
@@ -124,6 +130,7 @@ static void output_redraw_all(struct vw_output *o) {
     o->wallpaper = cbuf_show(c, cr, o->wallpaper, o->server->layer_bg);
     wlr_scene_node_set_position(&o->wallpaper->node, o->box.x, o->box.y);
     redraw_taskbar(o);
+    if (!o->server->lock.greeter) desk_refresh(o->server);
     if (o->lockbg) { cairo_surface_destroy(o->lockbg); o->lockbg = NULL; }
     lock_redraw(o->server);
     notif_relayout(o->server);
@@ -162,6 +169,7 @@ static void output_destroy(struct wl_listener *l, void *d) {
     wl_list_remove(&o->link);
     if (o->wallpaper) wlr_scene_node_destroy(&o->wallpaper->node);
     if (o->taskbar) wlr_scene_node_destroy(&o->taskbar->node);
+    if (o->deskbuf) wlr_scene_node_destroy(&o->deskbuf->node);
     if (o->lockbuf) wlr_scene_node_destroy(&o->lockbuf->node);
     if (o->lockbg) cairo_surface_destroy(o->lockbg);
     free(o);
@@ -278,10 +286,30 @@ static void view_minimize(struct vw_view *v) {
     else redraw_taskbars(s);
 }
 
+/* tile: 0 maximise, -1 left half, 1 right half of the screen the window is on */
+static void view_tile(struct vw_view *v, int tile, struct vw_output *o) {
+    if (!v->xdg->base->initialized || !o) return;
+    if (!v->maximized) v->saved = (struct wlr_box){ v->x, v->y, geo(v)->width, geo(v)->height };
+    struct wlr_box a = work_area(o);
+    if (tile) { a.width /= 2; if (tile > 0) a.x += a.width; }
+    v->maximized = true;
+    v->tile = tile;
+    wlr_xdg_toplevel_set_maximized(v->xdg, tile == 0);
+    if (v->xdg->base->client->shell->version >= 2)
+        wlr_xdg_toplevel_set_tiled(v->xdg, tile ? (WLR_EDGE_TOP | WLR_EDGE_BOTTOM | (tile < 0 ? WLR_EDGE_LEFT : WLR_EDGE_RIGHT)) : 0);
+    wlr_xdg_toplevel_set_size(v->xdg, a.width - 2 * bw(v), a.height - th(v) - bw(v));
+    view_move(v, a.x, a.y);
+}
 static void view_toggle_maximize(struct vw_view *v) {
     if (!v->xdg->base->initialized) return;
+    if (v->maximized && v->tile) {                       /* half screen → full screen */
+        view_tile(v, 0, output_at(v->server, v->x + frame_w(v) / 2.0, v->y + frame_h(v) / 2.0));
+        return;
+    }
     if (v->maximized) {
         v->maximized = false;
+        v->tile = 0;
+        if (v->xdg->base->client->shell->version >= 2) wlr_xdg_toplevel_set_tiled(v->xdg, 0);
         wlr_xdg_toplevel_set_maximized(v->xdg, false);
         wlr_xdg_toplevel_set_size(v->xdg, v->saved.width, v->saved.height);
         view_move(v, v->saved.x, v->saved.y);
@@ -356,6 +384,7 @@ static void begin_grab(struct vw_view *v, enum vw_cursor_mode mode, uint32_t edg
     struct vw_server *s = v->server;
     if (v->maximized && mode == CUR_MOVE) {     /* dragging a maximised window restores it under the cursor */
         double rel = (s->cursor->x - v->x) / (double)frame_w(v);
+        v->tile = 0;
         view_toggle_maximize(v);
         view_move(v, s->cursor->x - rel * (v->saved.width + 2 * bw(v)), v->y);
     }
@@ -530,6 +559,22 @@ static void load_apps(struct vw_menu *m) {
     qsort(m->apps, m->napps, sizeof m->apps[0], app_cmp);
 }
 
+static void menu_filter(struct vw_menu *m) {
+    m->nvis = 0;
+    for (int i = 0; i < m->napps; i++)
+        if (!m->q[0] || strcasestr(m->apps[i].name, m->q) || strcasestr(m->apps[i].exec, m->q)) m->vis[m->nvis++] = i;
+    /* names that start with the search text first */
+    if (m->q[0]) {
+        int k = 0;
+        for (int i = 0; i < m->nvis; i++)
+            if (!strncasecmp(m->apps[m->vis[i]].name, m->q, strlen(m->q))) {
+                int t = m->vis[i];
+                memmove(&m->vis[k + 1], &m->vis[k], (i - k) * sizeof m->vis[0]);
+                m->vis[k++] = t;
+            }
+    }
+    m->hover = m->q[0] && m->nvis ? 0 : -1;
+}
 static void menu_redraw(struct vw_server *s) {
     struct vw_menu *m = &s->menu;
     cairo_t *cr;
@@ -551,10 +596,13 @@ static void menu_open(struct vw_server *s) {
     qs_close(s);
     struct vw_menu *m = &s->menu;
     load_apps(m);
-    int maxrows = (o->box.height - TASKBAR_H - MENU_HEAD - MENU_FOOT - 40) / MENU_ROW;
-    if (m->napps > maxrows) m->napps = maxrows;
-    int rows = m->napps ? m->napps : 1;
-    m->box = (struct wlr_box){ o->box.x + 6, 0, MENU_W, MENU_HEAD + rows * MENU_ROW + 12 + MENU_FOOT };
+    m->q[0] = 0;
+    menu_filter(m);
+    int maxrows = (o->box.height - TASKBAR_H - MENU_HEAD - MENU_FOOT - 60) / MENU_ROW;
+    if (maxrows > 12) maxrows = 12;
+    m->rows = m->napps < maxrows ? m->napps : maxrows;
+    int rows = m->rows ? m->rows : 1;
+    m->box = (struct wlr_box){ o->box.x + 6, 0, MENU_W, MENU_HEAD + rows * MENU_ROW + 30 + MENU_FOOT };
     m->box.y = o->box.y + o->box.height - TASKBAR_H - m->box.height - 6;
     m->hover = -1;
     m->open = true;
@@ -564,7 +612,8 @@ static void menu_open(struct vw_server *s) {
 static void menu_toggle(struct vw_server *s) { if (s->menu.open) menu_close(s); else menu_open(s); }
 
 static int menu_hit(struct vw_menu *m, double lx, double ly) {
-    if (ly >= MENU_HEAD && ly < MENU_HEAD + m->napps * MENU_ROW) return (int)((ly - MENU_HEAD) / MENU_ROW);
+    int shown = m->nvis < m->rows ? m->nvis : m->rows;
+    if (ly >= MENU_HEAD && ly < MENU_HEAD + shown * MENU_ROW) return (int)((ly - MENU_HEAD) / MENU_ROW);
     double py = m->box.height - MENU_FOOT, bwid = (m->box.width - 48) / 3.0;
     if (ly >= py + 12 && ly <= m->box.height - 18 && lx >= 16) {
         int i = (int)((lx - 16) / (bwid + 8));
@@ -573,7 +622,7 @@ static int menu_hit(struct vw_menu *m, double lx, double ly) {
     return -1;
 }
 static void menu_activate(struct vw_server *s, int hit) {
-    if (hit >= 0 && hit < s->menu.napps) spawn(s->menu.apps[hit].exec);
+    if (hit >= 0 && hit < s->menu.nvis) spawn(s->menu.apps[s->menu.vis[hit]].exec);
     else if (hit == -10) wl_display_terminate(s->display);
     else if (hit == -11) spawn("systemctl reboot");
     else if (hit == -12) spawn("systemctl poweroff");
@@ -651,9 +700,31 @@ static void input_seen(struct vw_server *s) {
 
 static void process_motion(struct vw_server *s, uint32_t time) {
     input_seen(s);
+    if (s->shot_select) { wlr_seat_pointer_clear_focus(s->seat); shot_motion(s); return; }
     wlr_scene_node_set_position(&s->layer_drag->node, s->cursor->x, s->cursor->y);
     if (s->mode == CUR_MOVE) {
         view_move(s->grabbed, s->cursor->x - s->grab_x, s->cursor->y - s->grab_y);
+        /* near a screen edge: show where the window will snap to */
+        struct vw_output *o = output_at(s, s->cursor->x, s->cursor->y);
+        int snap = 0;
+        if (o) {
+            double lx = s->cursor->x - o->box.x, ly = s->cursor->y - o->box.y;
+            if (ly <= 3) snap = 2;
+            else if (lx <= 3) snap = -1;
+            else if (lx >= o->box.width - 4) snap = 1;
+        }
+        if (snap != s->snap) {
+            s->snap = snap;
+            if (snap && o) {
+                struct wlr_box a = work_area(o);
+                if (snap != 2) { a.width /= 2; if (snap > 0) a.x += a.width; }
+                float col[4] = { 0.25f * 0.3f, 0.84f * 0.3f, 1.0f * 0.3f, 0.3f };
+                if (!s->snap_preview) s->snap_preview = wlr_scene_rect_create(s->layer_menu, a.width, a.height, col);
+                wlr_scene_rect_set_size(s->snap_preview, a.width - 16, a.height - 16);
+                wlr_scene_node_set_position(&s->snap_preview->node, a.x + 8, a.y + 8);
+                wlr_scene_node_set_enabled(&s->snap_preview->node, true);
+            } else if (s->snap_preview) wlr_scene_node_set_enabled(&s->snap_preview->node, false);
+        }
         return;
     }
     if (s->mode == CUR_RESIZE) {
@@ -755,7 +826,14 @@ static void cursor_button(struct wl_listener *l, void *d) {
     }
     if (qs_button(s, pressed)) return;
     if (pressed && notif_button(s)) return;
+    if (!pressed && shot_release(s)) return;
+    if (pressed && s->shot_select) { shot_press(s); return; }
     if (!pressed) {
+        if (s->mode == CUR_MOVE && s->snap && s->grabbed) {   /* dropped at a screen edge: snap */
+            view_tile(s->grabbed, s->snap == 2 ? 0 : s->snap, output_at(s, s->cursor->x, s->cursor->y));
+        }
+        if (s->snap_preview) wlr_scene_node_set_enabled(&s->snap_preview->node, false);
+        s->snap = 0;
         if (s->mode != CUR_PASS) { s->mode = CUR_PASS; s->grabbed = NULL; return; }
         wlr_seat_pointer_notify_button(s->seat, e->time_msec, e->button, e->state);
         return;
@@ -795,7 +873,8 @@ static void cursor_button(struct wl_listener *l, void *d) {
     struct wlr_scene_node *n = win_node_at(s, &sx, &sy);
     enum vw_tag_kind kind = 0;
     struct vw_view *v = node_view(n, &kind);
-    if (!v) return;
+    if (!v) { desk_button(s, e->button, e->time_msec); return; }
+    if (s->desk_sel >= 0) { s->desk_sel = -1; desk_refresh(s); }
     if (v != s->focused) focus_view(s, v);
     if (kind == TAG_DECO) {
         uint32_t edges;
@@ -830,19 +909,46 @@ struct vw_keyboard {
     struct wl_listener modifiers, key, destroy;
 };
 
-static bool menu_key(struct vw_server *s, xkb_keysym_t sym) {
+static bool menu_key(struct vw_server *s, xkb_keysym_t sym, uint32_t ch) {
     struct vw_menu *m = &s->menu;
+    int shown = m->nvis < m->rows ? m->nvis : m->rows;
+    size_t ql = strlen(m->q);
     switch (sym) {
-    case XKB_KEY_Escape: menu_close(s); break;
-    case XKB_KEY_Down: m->hover = m->hover < 0 ? 0 : (m->hover + 1) % (m->napps ? m->napps : 1); menu_redraw(s); break;
-    case XKB_KEY_Up: m->hover = m->hover <= 0 ? m->napps - 1 : m->hover - 1; menu_redraw(s); break;
-    case XKB_KEY_Return: case XKB_KEY_KP_Enter: menu_activate(s, m->hover); break;
-    default: break;
+    case XKB_KEY_Escape:
+        if (m->q[0]) { m->q[0] = 0; menu_filter(m); menu_redraw(s); }
+        else menu_close(s);
+        break;
+    case XKB_KEY_Down: if (shown) { m->hover = m->hover < 0 ? 0 : (m->hover + 1) % shown; menu_redraw(s); } break;
+    case XKB_KEY_Up: if (shown) { m->hover = m->hover <= 0 ? shown - 1 : m->hover - 1; menu_redraw(s); } break;
+    case XKB_KEY_Return: case XKB_KEY_KP_Enter: menu_activate(s, m->hover >= 0 ? m->hover : (m->nvis ? 0 : -1)); break;
+    case XKB_KEY_BackSpace:
+        while (ql > 0 && (m->q[--ql] & 0xC0) == 0x80) {}
+        m->q[ql] = 0;
+        menu_filter(m);
+        menu_redraw(s);
+        break;
+    default:
+        if (ch >= 0x20 && ch != 0x7f && ql + 4 < sizeof m->q) {
+            char u[5] = {0};
+            int n = ch < 0x80 ? (u[0] = ch, 1) : ch < 0x800 ? (u[0] = 0xC0 | ch >> 6, u[1] = 0x80 | (ch & 0x3F), 2) :
+                    (u[0] = 0xE0 | ch >> 12, u[1] = 0x80 | ((ch >> 6) & 0x3F), u[2] = 0x80 | (ch & 0x3F), 3);
+            memcpy(m->q + ql, u, n + 1);
+            menu_filter(m);
+            menu_redraw(s);
+        }
+        break;
     }
     return true;
 }
 
 static bool keybinding(struct vw_server *s, uint32_t mods, xkb_keysym_t sym) {
+    if (s->shot_select && sym == XKB_KEY_Escape) { shot_cancel(s); return true; }
+    if (sym == XKB_KEY_Print) {
+        if (mods & WLR_MODIFIER_SHIFT) shot_start(s);
+        else shot_full(s);
+        return true;
+    }
+    if (!s->focused && s->desk_sel >= 0 && (sym == XKB_KEY_Return || sym == XKB_KEY_KP_Enter)) { desk_key(s, sym); return true; }
     if (sym >= XKB_KEY_XF86Switch_VT_1 && sym <= XKB_KEY_XF86Switch_VT_12) {
         if (s->session) wlr_session_change_vt(s->session, sym - XKB_KEY_XF86Switch_VT_1 + 1);
         return true;
@@ -854,6 +960,17 @@ static bool keybinding(struct vw_server *s, uint32_t mods, xkb_keysym_t sym) {
         case XKB_KEY_Return: spawn(TERMINAL); return true;
         case XKB_KEY_q: case XKB_KEY_Q: if (s->focused) wlr_xdg_toplevel_send_close(s->focused->xdg); return true;
         case XKB_KEY_Up: if (s->focused) view_toggle_maximize(s->focused); return true;
+        case XKB_KEY_Left: case XKB_KEY_Right:
+            if (s->focused) {
+                struct vw_view *v = s->focused;
+                int t = sym == XKB_KEY_Left ? -1 : 1;
+                if (v->maximized && v->tile == -t) { v->tile = 0; view_toggle_maximize(v); }   /* back to normal size */
+                else if (!(v->maximized && v->tile == t))
+                    view_tile(v, t, output_at(s, v->x + frame_w(v) / 2.0, v->y + frame_h(v) / 2.0));
+            }
+            return true;
+        case XKB_KEY_e: case XKB_KEY_E: spawn("vana-files"); return true;
+        case XKB_KEY_s: case XKB_KEY_S: if (mods & WLR_MODIFIER_SHIFT) { shot_start(s); return true; } break;
         case XKB_KEY_Down: if (s->focused) view_minimize(s->focused); return true;
         case XKB_KEY_l: case XKB_KEY_L: lock_screen(s); return true;
         case XKB_KEY_a: case XKB_KEY_A: qs_toggle(s); return true;
@@ -897,7 +1014,9 @@ static void kb_key(struct wl_listener *l, void *d) {
         }
         if (pressed) s->super_alone = false;
         if (!pressed) continue;
-        if (s->menu.open) handled = menu_key(s, syms[i]);
+        if (s->menu.open && !(mods & (WLR_MODIFIER_CTRL | WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO)))
+            handled = menu_key(s, syms[i], xkb_state_key_get_utf32(k->kb->xkb_state, e->keycode + 8));
+        else if (s->menu.open) { menu_close(s); handled = keybinding(s, mods, syms[i]); }
         else if (s->qs.open && qs_key(s, syms[i])) handled = true;
         else handled = keybinding(s, mods, syms[i]) || handled;
     }
@@ -988,6 +1107,18 @@ static void request_primary(struct wl_listener *l, void *d) {
     wlr_seat_set_primary_selection(s->seat, e->source, e->serial);
 }
 
+/* Settings → Appearance changed the theme or wallpaper: draw everything again */
+static int reload_look(int sig, void *data) {
+    struct vw_server *s = data;
+    vana_theme_load();
+    wallpaper_load();
+    struct vw_output *o;
+    wl_list_for_each(o, &s->outputs, link) output_redraw_all(o);
+    struct vw_view *v;
+    wl_list_for_each(v, &s->views, link) if (v->mapped) view_draw_frame(v);
+    return 0;
+}
+
 FILE *greeter_out;
 int main(int argc, char **argv) {
     wlr_log_init(getenv("VANAWM_DEBUG") ? WLR_DEBUG : WLR_INFO, NULL);
@@ -1000,6 +1131,14 @@ int main(int argc, char **argv) {
     }
     signal(SIGCHLD, SIG_IGN);
     signal(SIGPIPE, SIG_IGN);
+    /* SIGUSR1 (redraw with the new theme) is read through the event loop; block it before any helper
+       thread exists, or it could land in a thread and end the desktop */
+    sigset_t usr1set;
+    sigemptyset(&usr1set);
+    sigaddset(&usr1set, SIGUSR1);
+    sigprocmask(SIG_BLOCK, &usr1set, NULL);
+    vana_theme_load();
+    if (!(argc > 1 && !strcmp(argv[1], "--greeter"))) wallpaper_load();
 
     struct vw_server s = {0};
     s.display = wl_display_create();
@@ -1075,7 +1214,16 @@ int main(int argc, char **argv) {
     wlr_cursor_set_xcursor(s.cursor, s.cursor_mgr, "default");
     s.menu.hover = -1;
     s.lock.greeter = greeter;
+    s.battery = s.wifi = -1;
+    s.desk_inotify = -1;
+    s.desk_sel = s.desk_click_i = -1;
     shell_init(&s);
+    if (!greeter) {
+        desk_init(&s);
+        status_init(&s);
+        redraw_taskbars(&s);
+    }
+    struct wl_event_source *usr1 = wl_event_loop_add_signal(loop, SIGUSR1, reload_look, &s);
     s.clock = wl_event_loop_add_timer(loop, clock_tick, &s);
     clock_tick(&s);
     input_seen(&s);
@@ -1088,6 +1236,8 @@ int main(int argc, char **argv) {
     wl_display_run(s.display);
 
     shell_finish(&s);
+    status_finish(&s);
+    wl_event_source_remove(usr1);
     wl_display_destroy_clients(s.display);
     wl_event_source_remove(s.clock);
     if (s.idle) wl_event_source_remove(s.idle);

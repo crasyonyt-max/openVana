@@ -6,6 +6,8 @@
  * (members of the wheel group). Wi-Fi goes through iwd (busctl to list, iwctl to connect). */
 #include <ctype.h>
 #include <dirent.h>
+#include <sys/stat.h>
+#include <math.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <ifaddrs.h>
@@ -30,8 +32,9 @@
 #define NAV_W 230
 
 /* most used first */
-enum page { P_NETWORK, P_SOUND, P_UPDATES, P_KEYBOARD, P_TIME, P_USERS, P_SYSTEM, P_COUNT };
-static const char *page_names[P_COUNT] = { "Network", "Sound", "Updates", "Keyboard", "Date & time", "Users", "System" };
+enum page { P_NETWORK, P_SOUND, P_APPEARANCE, P_UPDATES, P_KEYBOARD, P_TIME, P_USERS, P_SYSTEM, P_COUNT };
+static const char *page_names[P_COUNT] = { "Network", "Sound", "Appearance", "Updates", "Keyboard", "Date & time", "Users",
+                                           "System" };
 
 static const struct { const char *label, *keymap, *xkb; } layouts[] = {
     { "English (US)", "us", "us" },          { "German", "de-latin1", "de" },       { "English (UK)", "uk", "gb" },
@@ -668,6 +671,143 @@ static void page_users(vui *u, cairo_t *cr, double x, double y, double w, double
     }
 }
 
+/* ---------- appearance: colour theme, wallpaper, automatic lock ---------- */
+static void cfg_path(char *out, size_t n, const char *name) {
+    const char *home = getenv("HOME");
+    snprintf(out, n, "%s/.config/openvana/%s", home ? home : "/root", name);
+}
+static void cfg_read(const char *name, char *out, size_t n) {
+    char p[512];
+    cfg_path(p, sizeof p, name);
+    out[0] = 0;
+    FILE *f = fopen(p, "r");
+    if (f) { if (fgets(out, n, f)) out[strcspn(out, "\r\n")] = 0; fclose(f); }
+}
+static void cfg_write(const char *name, const char *val) {
+    char p[512];
+    const char *home = getenv("HOME");
+    snprintf(p, sizeof p, "%s/.config", home ? home : "/root");
+    mkdir(p, 0755);
+    strncat(p, "/openvana", sizeof p - strlen(p) - 1);
+    mkdir(p, 0755);
+    cfg_path(p, sizeof p, name);
+    FILE *f = fopen(p, "w");
+    if (f) { fprintf(f, "%s\n", val); fclose(f); }
+}
+static void tell_desktop(void) {                       /* vanawm draws everything again */
+    const char *const a[] = { "pkill", "-USR1", "-x", "vanawm", NULL };
+    run(a, NULL);
+}
+static int find_pictures(char (*out)[512], int max) {
+    const char *home = getenv("HOME");
+    char dirs[3][512];
+    snprintf(dirs[0], 512, "/usr/share/backgrounds/openvana");
+    snprintf(dirs[1], 512, "%s/Pictures", home ? home : "/root");
+    snprintf(dirs[2], 512, "%s/Pictures/Screenshots", home ? home : "/root");
+    int n = 0;
+    for (int d = 0; d < 3; d++) {
+        DIR *dir = opendir(dirs[d]);
+        struct dirent *e;
+        while (dir && (e = readdir(dir)) && n < max) {
+            const char *x = strrchr(e->d_name, '.');
+            if (e->d_name[0] == '.' || !x || !strcasestr(".png.jpg.jpeg.webp.bmp.", x)) continue;
+            if (x[1] == 0) continue;
+            snprintf(out[n++], 512, "%s/%s", dirs[d], e->d_name);
+        }
+        if (dir) closedir(dir);
+    }
+    return n;
+}
+static void page_appearance(vui *u, cairo_t *cr, double x, double y, double w, double h) {
+    text(cr, "Colours", "DejaVu Sans Bold 14px", x + 8, y + 10, 0, 1, 1, 1, 1, 0);
+    int cur = vana_theme_load();
+    double sw = (w - 8 - 3 * 12) / 4.0;
+    for (int i = 0; i < VANA_THEMES; i++) {
+        double sx = x + 8 + i * (sw + 12), sy = y + 28;
+        double keep[5][3];
+        memcpy(keep, vana_theme, sizeof keep);
+        vana_theme_set(i);                                  /* preview in that theme's colours */
+        slant(cr, sx, sy, sw, 72, 12);
+        cairo_pattern_t *g = cairo_pattern_create_linear(sx, sy, sx, sy + 72);
+        cairo_pattern_add_color_stop_rgb(g, 0, NIGHT);
+        cairo_pattern_add_color_stop_rgb(g, 0.6, VIOLET);
+        cairo_pattern_add_color_stop_rgb(g, 1, PINK);
+        cairo_set_source(cr, g);
+        cairo_fill_preserve(cr);
+        cairo_pattern_destroy(g);
+        if (i == cur) cairo_set_source_rgb(cr, 1, 1, 1);
+        else cairo_set_source_rgba(cr, CYAN, 0.6);
+        cairo_set_line_width(cr, i == cur ? 3 : 1.5);
+        cairo_stroke(cr);
+        cairo_arc(cr, sx + sw / 2, sy + 44, 16, M_PI, 2 * M_PI);       /* little sun */
+        cairo_set_source_rgb(cr, SUN);
+        cairo_fill(cr);
+        cairo_set_source_rgb(cr, CYAN);
+        cairo_rectangle(cr, sx + 6, sy + 46, sw - 12, 2);
+        cairo_fill(cr);
+        memcpy(vana_theme, keep, sizeof keep);
+        text(cr, vana_theme_names[i], i == cur ? "DejaVu Sans Bold 13px" : "DejaVu Sans 13px", sx, sy + 88, sw, 1, 1, 1,
+             0.95, 1);
+        if (vui_clicked(u, sx, sy, sw, 96) && i != cur) {
+            cfg_write("theme", vana_theme_names[i]);
+            vana_theme_set(i);
+            tell_desktop();
+            say(false, "Colour theme: %s. Apps you open from now on use it too.", vana_theme_names[i]);
+            vui_redraw(u);
+        }
+    }
+
+    double wy = y + 144;
+    text(cr, "Wallpaper", "DejaVu Sans Bold 14px", x + 8, wy, 0, 1, 1, 1, 1, 0);
+    char curwp[512];
+    cfg_read("wallpaper", curwp, sizeof curwp);
+    static char pics[40][512];
+    int np = find_pictures(pics, 40);
+    double ly = wy + 16, rh = 32, lh = h - (ly - y) - 70;
+    int rows = (int)(lh / rh);
+    static double scroll;
+    scroll -= vui_wheel(u, x, ly, w, lh) / rh;
+    if (scroll > np + 1 - rows) scroll = np + 1 - rows;
+    if (scroll < 0) scroll = 0;
+    for (int r = 0; r < rows && (int)scroll + r <= np; r++) {
+        int i = (int)scroll + r - 1;                      /* -1 = the built-in picture */
+        double ry = ly + r * rh;
+        bool sel = i < 0 ? !curwp[0] : !strcmp(curwp, pics[i]);
+        if (vui_row(u, cr, x, ry, w, rh - 2, sel) && !sel) {
+            cfg_write("wallpaper", i < 0 ? "" : pics[i]);
+            tell_desktop();
+            say(false, i < 0 ? "Wallpaper: the openVana sunset (it follows the colour theme)." : "Wallpaper changed.");
+        }
+        const char *label = i < 0 ? "openVana sunset (follows the colour theme)" : strrchr(pics[i], '/') + 1;
+        text(cr, label, sel ? "DejaVu Sans Bold 13px" : "DejaVu Sans 13px", x + 16, ry + rh / 2 - 1, w - 260, 1, 1, 1, 0.95, 0);
+        if (i >= 0) {
+            char where[64];
+            snprintf(where, sizeof where, "%s", strstr(pics[i], "/Screenshots/") ? "Screenshots" :
+                     strstr(pics[i], "/backgrounds/") ? "openVana" : "Pictures");
+            text(cr, where, "DejaVu Sans 11px", x + w - 220, ry + rh / 2 - 1, 200, 1, 1, 1, 0.55, 2);
+        }
+    }
+    if (np == 0) text(cr, "Put pictures in your Pictures folder to use them as wallpaper.", "DejaVu Sans Oblique 12px",
+                      x + 16, ly + rh + 14, w - 32, 1, 1, 1, 0.6, 0);
+
+    /* automatic lock */
+    double ky = y + h - 40;
+    text(cr, "Lock the screen after", "DejaVu Sans Bold 13px", x + 8, ky + 17, 200, 1, 1, 1, 1, 0);
+    char cur_l[16];
+    cfg_read("idle-lock", cur_l, sizeof cur_l);
+    int mins = cur_l[0] ? atoi(cur_l) : 10;
+    static const int opts[] = { 5, 10, 30, 0 };
+    static const char *names[] = { "5 min", "10 min", "30 min", "Never" };
+    for (int i = 0; i < 4; i++) {
+        if (vui_button(u, cr, x + 200 + i * 104, ky, 96, 34, names[i], mins == opts[i] ? VUI_PRIMARY : VUI_NORMAL)) {
+            char b[8];
+            snprintf(b, sizeof b, "%d", opts[i]);
+            cfg_write("idle-lock", b);
+            say(false, opts[i] ? "The screen locks after %s without input." : "The screen does not lock by itself.", names[i]);
+        }
+    }
+}
+
 static void page_updates(vui *u, cairo_t *cr, double x, double y, double w, double h) {
     vui_panel(cr, x, y, w, 120, 14);
     text(cr, "Software updates", "DejaVu Sans Bold 16px", x + 24, y + 32, 0, 1, 1, 1, 1, 0);
@@ -715,6 +855,8 @@ static void nav_glyph(cairo_t *cr, int p, double x, double y) {
         cairo_move_to(cr, 10, 6); cairo_line_to(cr, 10, 10); cairo_move_to(cr, 4, 14); cairo_line_to(cr, 4, 10); cairo_line_to(cr, 16, 10); cairo_line_to(cr, 16, 14); break;
     case P_USERS: cairo_new_sub_path(cr); cairo_arc(cr, 10, 6, 4, 0, 6.3); cairo_move_to(cr, 2, 19); cairo_curve_to(cr, 2, 11, 18, 11, 18, 19); break;
     case P_UPDATES: cairo_new_sub_path(cr); cairo_arc(cr, 10, 10, 7, -2.6, 2.2); cairo_move_to(cr, 3, 2); cairo_line_to(cr, 4, 6); cairo_line_to(cr, 8, 5); break;
+    case P_APPEARANCE: cairo_new_sub_path(cr); cairo_arc(cr, 10, 10, 8, 0, 6.3); cairo_new_sub_path(cr); cairo_arc(cr, 7, 8, 1.6, 0, 6.3);
+        cairo_new_sub_path(cr); cairo_arc(cr, 12, 6, 1.6, 0, 6.3); cairo_new_sub_path(cr); cairo_arc(cr, 14, 11, 1.6, 0, 6.3); break;
     }
     cairo_stroke(cr);
     cairo_restore(cr);
@@ -777,6 +919,7 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     case P_NETWORK: page_network(u, cr, x, y, cw, ch); break;
     case P_USERS: page_users(u, cr, x, y, cw, ch); break;
     case P_UPDATES: page_updates(u, cr, x, y, cw, ch); break;
+    case P_APPEARANCE: page_appearance(u, cr, x, y, cw, ch); break;
     default: break;
     }
     if (S.msg[0]) {

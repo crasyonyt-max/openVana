@@ -22,9 +22,9 @@
 #define TITLE_H     36
 #define DECO_MARGIN 6       /* invisible resize grab area around frames */
 #define MAX_TASKS   32
-#define MAX_APPS    48
+#define MAX_APPS    128
 #define MENU_W      380
-#define MENU_HEAD   92
+#define MENU_HEAD   128
 #define MENU_ROW    44
 #define MENU_FOOT   72
 #define QS_W        372     /* quick settings panel */
@@ -47,6 +47,7 @@ struct vw_view {
     struct wlr_xdg_toplevel_decoration_v1 *decoration;
     struct vw_tag tag, deco_tag;
     bool mapped, minimized, maximized, placed;
+    int tile;                           /* while maximized: 0 full screen, -1 left half, 1 right half */
     int x, y;                           /* frame position in layout coordinates */
     int cw, ch;                         /* client size the frame was drawn for */
     int hover_btn;
@@ -62,7 +63,7 @@ struct vw_output {
     struct vw_server *server;
     struct wlr_output *wlr_output;
     struct wlr_box box;                 /* position in the layout */
-    struct wlr_scene_buffer *wallpaper, *taskbar;
+    struct wlr_scene_buffer *wallpaper, *taskbar, *deskbuf;
     struct wlr_box start_btn, qs_btn;   /* qs_btn: tray + clock (opens quick settings) */
     struct wlr_scene_buffer *lockbuf;
     cairo_surface_t *lockbg;            /* wallpaper copy for the lock screen */
@@ -79,7 +80,9 @@ struct vw_menu {
     struct wlr_scene_buffer *buf;
     struct vw_app apps[MAX_APPS];
     int napps;
-    int hover;                          /* app index, -10..-12 power buttons, -1 none */
+    int hover;                          /* row (index into vis), -10..-12 power buttons, -1 none */
+    char q[64];                         /* search text typed while the menu is open */
+    int vis[MAX_APPS], nvis, rows;      /* apps matching q (first `rows` are shown) */
 };
 
 enum vw_cursor_mode { CUR_PASS, CUR_MOVE, CUR_RESIZE, CUR_SLIDER };
@@ -167,10 +170,29 @@ struct vw_server {
         cursor_motion, cursor_motion_abs, cursor_button, cursor_axis, cursor_frame,
         request_cursor, request_selection, request_primary, request_start_drag, start_drag;
     struct wlr_scene_tree *layer_drag;          /* the icon of a drag-and-drop, above everything */
+    struct wlr_scene_rect *snap_preview;        /* where a dragged window will snap to */
+    int snap;                                   /* -1 left, 1 right, 2 maximise, 0 none */
+    /* screenshot of an area (Shift+Print): drag a rectangle */
+    bool shot_select;
+    double shot_x, shot_y;
+    bool shot_dragging;
+    struct wlr_scene_rect *shot_rect, *shot_dim;
+    /* desktop icons (~/Desktop) */
+    struct vw_desk { char name[256], path[1024], icon[96], exec[512]; int kind; struct wlr_box box; } desk[64];
+    int ndesk, desk_sel;
+    long desk_click_ms;
+    int desk_click_i;
+    struct wl_event_source *desk_watch, *status_timer;
+    int desk_inotify;
+    /* tray status */
+    int battery, charging, wifi;                /* -1 = none */
 };
 
 void draw_27(cairo_t *cr, double cx, double cy, double size);
 void draw_wallpaper(cairo_t *cr, int w, int h);
+void wallpaper_load(void);                      /* ~/.config/openvana/wallpaper: a picture, or the built-in one */
+void draw_desktop_icons(cairo_t *cr, struct vw_server *s, struct vw_output *o);
+int tray_width(struct vw_server *s);
 void draw_taskbar(cairo_t *cr, struct vw_output *o, struct vw_server *s);
 void draw_menu(cairo_t *cr, struct vw_menu *m);
 void draw_glyph(cairo_t *cr, int which, double x, double y, double size, double r, double g, double b, double a);
@@ -205,5 +227,20 @@ void lock_redraw(struct vw_server *s);
 void lock_click(struct vw_server *s, double x, double y);
 void lock_motion(struct vw_server *s, double x, double y);
 void sound_play(struct vw_server *s, const char *name);
+
+/* desk.c: desktop icons, screenshots, tray status */
+void desk_init(struct vw_server *s);
+void desk_refresh(struct vw_server *s);
+bool desk_button(struct vw_server *s, uint32_t button, uint32_t time_ms);
+void desk_key(struct vw_server *s, xkb_keysym_t sym);
+void shot_full(struct vw_server *s);
+void shot_start(struct vw_server *s);
+void shot_cancel(struct vw_server *s);
+void shot_press(struct vw_server *s);
+void shot_motion(struct vw_server *s);
+bool shot_release(struct vw_server *s);
+void status_init(struct vw_server *s);
+void status_finish(struct vw_server *s);
+void draw_status(cairo_t *cr, struct vw_server *s, double x, double cy);
 
 #endif

@@ -508,6 +508,7 @@ static const struct wl_registry_listener reg_listener = { .global = reg_global, 
 
 vui *vui_create(const char *app_id, const char *title, int w, int h) {
     vui *u = calloc(1, sizeof *u);
+    vana_theme_load();
     if (getenv("VANAUI_SNAPSHOT")) {                      /* render one frame to a PNG (tests, docs) */
         u->w = w;
         u->h = h;

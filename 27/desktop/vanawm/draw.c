@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <time.h>
+#include <gdk-pixbuf/gdk-pixbuf.h>
 #include "vanawm.h"
 
 #include "gfx.h"
@@ -14,13 +15,55 @@
 static unsigned rnd_state;
 static double rnd(void) { rnd_state = rnd_state * 1103515245u + 12345u; return ((rnd_state >> 8) & 0xffff) / 65535.0; }
 
+/* a picture chosen in Settings → Appearance (scaled to cover the screen) */
+static cairo_surface_t *wall_img;
+void wallpaper_load(void) {
+    if (wall_img) { cairo_surface_destroy(wall_img); wall_img = NULL; }
+    char path[1024], pic[1024] = "";
+    const char *home = getenv("HOME");
+    snprintf(path, sizeof path, "%s/.config/openvana/wallpaper", home ? home : "/root");
+    FILE *f = fopen(path, "r");
+    if (f) { if (fgets(pic, sizeof pic, f)) pic[strcspn(pic, "\r\n")] = 0; fclose(f); }
+    if (!pic[0]) return;
+    GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale(pic, 3840, 2160, TRUE, NULL);
+    if (!pb) return;
+    GdkPixbuf *o = gdk_pixbuf_apply_embedded_orientation(pb);
+    GdkPixbuf *src = o ? o : pb;
+    int w = gdk_pixbuf_get_width(src), h = gdk_pixbuf_get_height(src), ch = gdk_pixbuf_get_n_channels(src);
+    int rs = gdk_pixbuf_get_rowstride(src);
+    const guchar *px = gdk_pixbuf_read_pixels(src);
+    wall_img = cairo_image_surface_create(CAIRO_FORMAT_RGB24, w, h);
+    unsigned char *d = cairo_image_surface_get_data(wall_img);
+    int ds = cairo_image_surface_get_stride(wall_img);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++) {
+            const guchar *p = px + y * rs + x * ch;
+            *(uint32_t *)(d + y * ds + x * 4) = 0xff000000u | p[0] << 16 | p[1] << 8 | p[2];
+        }
+    cairo_surface_mark_dirty(wall_img);
+    if (o) g_object_unref(o);
+    g_object_unref(pb);
+}
+
 void draw_wallpaper(cairo_t *cr, int w, int h) {
+    if (wall_img) {
+        double iw = cairo_image_surface_get_width(wall_img), ih = cairo_image_surface_get_height(wall_img);
+        double sc = fmax(w / iw, h / ih);
+        cairo_save(cr);
+        cairo_translate(cr, (w - iw * sc) / 2, (h - ih * sc) / 2);
+        cairo_scale(cr, sc, sc);
+        cairo_set_source_surface(cr, wall_img, 0, 0);
+        cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+        cairo_paint(cr);
+        cairo_restore(cr);
+        return;
+    }
     double hy = h * 0.64;                                   /* horizon */
     /* sky */
     cairo_pattern_t *sky = cairo_pattern_create_linear(0, 0, 0, hy);
     cairo_pattern_add_color_stop_rgb(sky, 0.00, NIGHT);
-    cairo_pattern_add_color_stop_rgb(sky, 0.45, 0.14, 0.03, 0.30);
-    cairo_pattern_add_color_stop_rgb(sky, 0.80, 0.45, 0.07, 0.55);
+    cairo_pattern_add_color_stop_rgb(sky, 0.45, (vana_theme[3][0] * 0.70 + vana_theme[2][0] * 0.30), (vana_theme[3][1] * 0.70 + vana_theme[2][1] * 0.30), (vana_theme[3][2] * 0.70 + vana_theme[2][2] * 0.30));
+    cairo_pattern_add_color_stop_rgb(sky, 0.80, (vana_theme[2][0] * 0.55 + vana_theme[0][0] * 0.45), (vana_theme[2][1] * 0.55 + vana_theme[0][1] * 0.45), (vana_theme[2][2] * 0.55 + vana_theme[0][2] * 0.45));
     cairo_pattern_add_color_stop_rgb(sky, 1.00, PINK);
     cairo_set_source(cr, sky);
     cairo_rectangle(cr, 0, 0, w, hy);
@@ -83,7 +126,7 @@ void draw_wallpaper(cairo_t *cr, int w, int h) {
         }
         cairo_line_to(cr, x0 + dir * x, hy);
         cairo_close_path(cr);
-        cairo_set_source_rgb(cr, 0.08, 0.02, 0.18);
+        cairo_set_source_rgb(cr, (vana_theme[3][0] * 0.88 + vana_theme[2][0] * 0.12), (vana_theme[3][1] * 0.88 + vana_theme[2][1] * 0.12), (vana_theme[3][2] * 0.88 + vana_theme[2][2] * 0.12));
         cairo_fill_preserve(cr);
         cairo_set_source_rgba(cr, VIOLET, 0.9);
         cairo_set_line_width(cr, 1.5);
@@ -92,7 +135,7 @@ void draw_wallpaper(cairo_t *cr, int w, int h) {
 
     /* ground */
     cairo_pattern_t *gr = cairo_pattern_create_linear(0, hy, 0, h);
-    cairo_pattern_add_color_stop_rgb(gr, 0, 0.10, 0.02, 0.22);
+    cairo_pattern_add_color_stop_rgb(gr, 0, (vana_theme[3][0] * 0.84 + vana_theme[2][0] * 0.16), (vana_theme[3][1] * 0.84 + vana_theme[2][1] * 0.16), (vana_theme[3][2] * 0.84 + vana_theme[2][2] * 0.16));
     cairo_pattern_add_color_stop_rgb(gr, 1, NIGHT);
     cairo_set_source(cr, gr);
     cairo_rectangle(cr, 0, hy, w, h - hy);
@@ -147,7 +190,7 @@ void draw_taskbar(cairo_t *cr, struct vw_output *o, struct vw_server *s) {
     draw_27(cr, 49, h / 2.0 + 1, 34);
 
     /* window buttons */
-    int clock_w = CLOCK_W, x0 = 104, avail = w - x0 - clock_w - TRAY_W - 24;
+    int clock_w = CLOCK_W, x0 = 104, tray_w = tray_width(s), avail = w - x0 - clock_w - tray_w - 24;
     int n = 0;
     struct vw_view *v;
     wl_list_for_each(v, &s->views, link) if (v->mapped) n++;
@@ -160,7 +203,7 @@ void draw_taskbar(cairo_t *cr, struct vw_output *o, struct vw_server *s) {
         double x = x0 + i * bw;
         bool act = v == s->focused && !v->minimized;
         slant(cr, x, 7, bw - 6, h - 13, 10);
-        cairo_set_source_rgba(cr, act ? 1.0 : 0.54, act ? 0.17 : 0.23, act ? 0.84 : 1.0, act ? 0.22 : 0.10);
+        cairo_set_source_rgba(cr, vana_theme[act ? 0 : 2][0], vana_theme[act ? 0 : 2][1], vana_theme[act ? 0 : 2][2], act ? 0.22 : 0.10);
         cairo_fill(cr);
         if (act) {
             cairo_set_source_rgb(cr, PINK);
@@ -185,11 +228,13 @@ void draw_taskbar(cairo_t *cr, struct vw_output *o, struct vw_server *s) {
     strftime(date, sizeof date, "%d.%m.%Y", &tm);
     double cx = w - clock_w - 6;
     /* tray: speaker + bell (with the number of notifications); together with the clock it opens quick settings */
-    double tx = cx - TRAY_W - 6;
+    double tx = cx - tray_w - 6;
     o->qs_btn = (struct wlr_box){ (int)tx, 0, (int)(w - tx), h };
-    slant(cr, tx, 6, TRAY_W, h - 10, 12);
+    slant(cr, tx, 6, tray_w, h - 10, 12);
     cairo_set_source_rgba(cr, VIOLET, s->qs.open ? 0.45 : 0.14);
     cairo_fill(cr);
+    draw_status(cr, s, tx + 6, h / 2.0);
+    tx += tray_w - 78;                                  /* speaker + bell after the status glyphs */
     draw_glyph(cr, s->qs.muted || s->qs.volume == 0 ? GLYPH_MUTED : GLYPH_SPEAKER, tx + 12, h / 2.0 - 11, 22, 1, 1, 1, 0.9);
     draw_glyph(cr, s->qs.dnd ? GLYPH_BELL_OFF : GLYPH_BELL, tx + 42, h / 2.0 - 11, 22, 1, 1, 1, 0.9);
     if (s->nnotif && !s->qs.dnd) {
@@ -222,7 +267,7 @@ void draw_menu(cairo_t *cr, struct vw_menu *m) {
     cairo_line_to(cr, 0, h - cut);
     cairo_close_path(cr);
     cairo_pattern_t *bg = cairo_pattern_create_linear(0, 0, 0, h);
-    cairo_pattern_add_color_stop_rgba(bg, 0, 0.09, 0.03, 0.22, 0.97);
+    cairo_pattern_add_color_stop_rgba(bg, 0, (vana_theme[3][0] * 0.85 + vana_theme[2][0] * 0.15), (vana_theme[3][1] * 0.85 + vana_theme[2][1] * 0.15), (vana_theme[3][2] * 0.85 + vana_theme[2][2] * 0.15), 0.97);
     cairo_pattern_add_color_stop_rgba(bg, 1, NIGHT, 0.97);
     cairo_set_source(cr, bg);
     cairo_fill_preserve(cr);
@@ -244,10 +289,31 @@ void draw_menu(cairo_t *cr, struct vw_menu *m) {
     cairo_set_line_width(cr, 3);
     cairo_stroke(cr);
 
+    /* search field: typing while the menu is open searches */
+    slant(cr, 16, 64, w - 32, 36, 10);
+    cairo_set_source_rgba(cr, NIGHT, 0.9);
+    cairo_fill_preserve(cr);
+    cairo_set_source_rgba(cr, CYAN, m->q[0] ? 0.9 : 0.45);
+    cairo_set_line_width(cr, 1.5);
+    cairo_stroke(cr);
+    cairo_set_source_rgba(cr, CYAN, 0.9);                /* magnifier */
+    cairo_set_line_width(cr, 2);
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, 40, 80, 6, 0, 2 * M_PI);
+    cairo_move_to(cr, 44.5, 84.5);
+    cairo_line_to(cr, 50, 90);
+    cairo_stroke(cr);
+    if (m->q[0]) {
+        char shown[80];
+        snprintf(shown, sizeof shown, "%s\u2595", m->q);
+        text(cr, shown, "DejaVu Sans 14px", 60, 82, w - 100, 1, 1, 1, 1, 0);
+    } else text(cr, "Type to search apps", "DejaVu Sans Oblique 13px", 60, 82, w - 100, 1, 1, 1, 0.5, 0);
+
     /* apps */
-    text(cr, "APPS", "DejaVu Sans Bold 10px", 24, MENU_HEAD - 8, 0, CYAN, 0.9, 0);
-    for (int i = 0; i < m->napps; i++) {
+    text(cr, m->q[0] ? "RESULTS" : "APPS", "DejaVu Sans Bold 10px", 24, MENU_HEAD - 8, 0, CYAN, 0.9, 0);
+    for (int i = 0; i < m->nvis && i < m->rows; i++) {
         double y = MENU_HEAD + i * MENU_ROW;
+        struct vw_app *ap = &m->apps[m->vis[i]];
         if (i == m->hover) {
             slant(cr, 12, y + 2, w - 24, MENU_ROW - 4, 10);
             cairo_set_source_rgba(cr, PINK, 0.22);
@@ -256,11 +322,17 @@ void draw_menu(cairo_t *cr, struct vw_menu *m) {
             cairo_rectangle(cr, 14, y + 8, 3, MENU_ROW - 16);
             cairo_fill(cr);
         }
-        draw_icon(cr, m->apps[i].icon, m->apps[i].name, 26, y + 6, MENU_ROW - 12);
-        text(cr, m->apps[i].name, "DejaVu Sans 13px", 72, y + MENU_ROW / 2.0, w - 100, 1, 1, 1, 0.95, 0);
+        draw_icon(cr, ap->icon, ap->name, 26, y + 6, MENU_ROW - 12);
+        text(cr, ap->name, "DejaVu Sans 13px", 72, y + MENU_ROW / 2.0, w - 100, 1, 1, 1, 0.95, 0);
     }
-    if (m->napps == 0)
-        text(cr, "No apps installed yet", "DejaVu Sans Oblique 12px", 24, MENU_HEAD + 20, 0, 1, 1, 1, 0.6, 0);
+    if (m->nvis == 0)
+        text(cr, m->q[0] ? "Nothing found" : "No apps installed yet", "DejaVu Sans Oblique 12px", 24, MENU_HEAD + 20, 0,
+             1, 1, 1, 0.6, 0);
+    else if (m->nvis > m->rows) {
+        char more[48];
+        snprintf(more, sizeof more, "%d more — type to search", m->nvis - m->rows);
+        text(cr, more, "DejaVu Sans Oblique 11px", 24, MENU_HEAD + m->rows * MENU_ROW + 2, w - 48, 1, 1, 1, 0.55, 0);
+    }
 
     /* power row */
     double py = h - MENU_FOOT;
@@ -273,7 +345,7 @@ void draw_menu(cairo_t *cr, struct vw_menu *m) {
         double x = 16 + i * (bw + 8);
         slant(cr, x, py + 12, bw, MENU_FOOT - 30, 8);
         bool hov = m->hover == -10 - i;
-        cairo_set_source_rgba(cr, i == 2 ? 1.0 : 0.54, i == 2 ? 0.17 : 0.23, i == 2 ? 0.84 : 1.0, hov ? 0.45 : 0.15);
+        cairo_set_source_rgba(cr, vana_theme[i == 2 ? 0 : 2][0], vana_theme[i == 2 ? 0 : 2][1], vana_theme[i == 2 ? 0 : 2][2], hov ? 0.45 : 0.15);
         cairo_fill(cr);
         text(cr, labels[i], "DejaVu Sans Bold 11px", x, py + 12 + (MENU_FOOT - 30) / 2.0, bw, 1, 1, 1, 1, 1);
     }
@@ -293,7 +365,7 @@ void draw_frame(cairo_t *cr, int fw, int fh, const char *title, bool active, int
     cairo_line_to(cr, 0, fh);
     cairo_line_to(cr, 0, cut);
     cairo_close_path(cr);
-    if (edge) cairo_set_source(cr, edge); else cairo_set_source_rgb(cr, 0.23, 0.11, 0.43);
+    if (edge) cairo_set_source(cr, edge); else cairo_set_source_rgb(cr, (vana_theme[3][0] * 0.65 + vana_theme[2][0] * 0.35), (vana_theme[3][1] * 0.65 + vana_theme[2][1] * 0.35), (vana_theme[3][2] * 0.65 + vana_theme[2][2] * 0.35));
     cairo_fill(cr);
     /* title bar */
     cairo_new_path(cr);
@@ -304,7 +376,7 @@ void draw_frame(cairo_t *cr, int fw, int fh, const char *title, bool active, int
     cairo_line_to(cr, B, cut + 1);
     cairo_close_path(cr);
     cairo_pattern_t *tb = cairo_pattern_create_linear(0, 0, 0, T);
-    cairo_pattern_add_color_stop_rgb(tb, 0, 0.12, 0.04, 0.28);
+    cairo_pattern_add_color_stop_rgb(tb, 0, (vana_theme[3][0] * 0.82 + vana_theme[2][0] * 0.18), (vana_theme[3][1] * 0.82 + vana_theme[2][1] * 0.18), (vana_theme[3][2] * 0.82 + vana_theme[2][2] * 0.18));
     cairo_pattern_add_color_stop_rgb(tb, 1, NIGHT);
     cairo_set_source(cr, tb);
     cairo_fill(cr);
@@ -332,8 +404,8 @@ void draw_frame(cairo_t *cr, int fw, int fh, const char *title, bool active, int
         for (int i = 0; i < 3; i++) {
             double ax = B + tw + 18 + i * 9;
             if (ax + 10 > fw - btns) break;
-            cairo_set_source_rgba(cr, i == 0 ? 1.0 : (i == 1 ? 0.54 : 0.25), i == 0 ? 0.17 : (i == 1 ? 0.23 : 0.84),
-                                  i == 0 ? 0.84 : 1.0, active ? 0.9 : 0.3);
+            int k = i == 0 ? 0 : i == 1 ? 2 : 1;          /* pink, violet, cyan of the theme */
+            cairo_set_source_rgba(cr, vana_theme[k][0], vana_theme[k][1], vana_theme[k][2], active ? 0.9 : 0.3);
             cairo_move_to(cr, ax + 6, B + 6);
             cairo_line_to(cr, ax, T - 6);
             cairo_set_line_width(cr, 3);
@@ -344,8 +416,8 @@ void draw_frame(cairo_t *cr, int fw, int fh, const char *title, bool active, int
     for (int i = 0; i < 3; i++) {
         double x = fw - B - (3 - i) * 44, y = B + 5, bh = T - B - 10;
         slant(cr, x, y, 40, bh, 8);
-        double r = i == 2 ? 1.0 : (i == 1 ? 0.54 : 0.25), g = i == 2 ? 0.17 : (i == 1 ? 0.23 : 0.84),
-               b = i == 2 ? 0.84 : 1.0;
+        int k = i == 2 ? 0 : i == 1 ? 2 : 1;
+        double r = vana_theme[k][0], g = vana_theme[k][1], b = vana_theme[k][2];
         cairo_set_source_rgba(cr, r, g, b, hover_btn == i ? 0.85 : (active ? 0.28 : 0.12));
         cairo_fill(cr);
         cairo_set_source_rgba(cr, 1, 1, 1, active || hover_btn == i ? 1 : 0.5);

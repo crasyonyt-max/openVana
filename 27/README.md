@@ -66,6 +66,18 @@ A complete everyday desktop operating system, built entirely from source:
 
    ![Login](docs/login.png)
 
+   **Files:** right-click menu (Open with…, Extract here, Compress to .zip, Copy path, Move to Trash,
+   Properties), a Trash place (restore, empty), thumbnails for pictures and videos, "New text file".
+
+   **Desktop:** icons for the files in ~/Desktop (double click opens), search in the start menu (just type),
+   windows snap to the left / right half or full screen at the screen edges (or Super+←/→),
+   screenshots with Print (screen) and Shift+Print (area) into Pictures/Screenshots, battery and Wi-Fi in
+   the taskbar, and colour themes (Synthwave, Sunset, Ocean, Vaporwave) plus picture wallpapers in
+   Settings → Appearance.
+
+   ![Files menu](docs/files-menu.png)
+   ![Appearance](docs/appearance.png)
+
    **Signed updates:** `vpm update` only accepts a package list signed with a trusted key
    (`/etc/vpm/keys`, Ed25519). CI signs with the `VPM_SIGNING_KEY` secret; `vpm-keygen` makes a new key pair.
 

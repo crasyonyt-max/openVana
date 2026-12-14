@@ -1,4 +1,4 @@
-project('vana-apps', 'c', version : '27.0.5', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
+project('vana-apps', 'c', version : '27.0.6', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 add_project_arguments('-Wno-unused-parameter', '-Wno-format-truncation', '-Wno-missing-field-initializers', language : 'c')
 cc = meson.get_compiler('c')
 
@@ -14,13 +14,13 @@ foreach x : [wp / 'stable/xdg-shell/xdg-shell.xml', wp / 'unstable/xdg-decoratio
                           command : [scanner, 'private-code', '@INPUT@', '@OUTPUT@'])
 endforeach
 
-ui = static_library('vanaui', 'vanaui.c', '../vanawm/icons.c', '../vanawm/logo.c', protos,
+ui = static_library('vanaui', 'vanaui.c', '../vanawm/icons.c', '../vanawm/logo.c', '../vanawm/theme.c', protos,
   dependencies : [dependency('wayland-client'), dependency('xkbcommon'), dependency('pangocairo'), dependency('cairo'),
                   cc.find_library('m')])
 uidep = declare_dependency(link_with : ui, sources : protos,
   dependencies : [dependency('wayland-client'), dependency('xkbcommon'), dependency('pangocairo'), cc.find_library('m')])
 
-executable('vana-files', 'files.c', dependencies : uidep, install : true)
+executable('vana-files', 'files.c', dependencies : [uidep, dependency('gdk-pixbuf-2.0')], install : true)
 install_data('vana-files.desktop', install_dir : get_option('datadir') / 'applications')
 executable('vana-settings', 'settings.c', dependencies : uidep, install : true)
 install_data('vana-settings.desktop', install_dir : get_option('datadir') / 'applications')
