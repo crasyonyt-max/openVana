@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=System Monitor
+Comment=See CPU, memory and running programs
+Exec=vana-monitor
+Icon=utilities-system-monitor
+Categories=System;Monitor;

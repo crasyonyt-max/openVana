@@ -1,6 +1,7 @@
 /* openVana 27 — Notepad: the text editor of the desktop.
  * Line numbers, selection with mouse and keyboard, the shared clipboard, undo/redo,
  * find, auto-indent, and a "save changes?" question before closing. */
+#include <ctype.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -518,6 +519,147 @@ static void dialog(vui *u, cairo_t *cr, int w, int h) {
     if (cancel) { E.dlg = D_NONE; E.closing = false; vui_focus(u, 0); }
 }
 
+
+/* ---------- syntax colours (per line: keywords, strings, comments, numbers, tags) ---------- */
+enum lang { L_NONE, L_C, L_PY, L_SH, L_JSON, L_HTML, L_MD, L_INI };
+static enum lang lang_of(const char *path) {
+    const char *b = strrchr(path, '/');
+    b = b ? b + 1 : path;
+    const char *x = strrchr(b, '.');
+    x = x ? x + 1 : "";
+    static const struct { const char *ext; enum lang l; } map[] = {
+        { "c", L_C }, { "h", L_C }, { "cpp", L_C }, { "hpp", L_C }, { "cc", L_C }, { "js", L_C }, { "ts", L_C },
+        { "rs", L_C }, { "go", L_C }, { "java", L_C }, { "css", L_C }, { "cs", L_C },
+        { "py", L_PY }, { "rb", L_PY }, { "pl", L_PY }, { "lua", L_PY },
+        { "sh", L_SH }, { "bash", L_SH }, { "yml", L_SH }, { "yaml", L_SH }, { "toml", L_INI }, { "conf", L_SH },
+        { "cfg", L_INI }, { "ini", L_INI }, { "desktop", L_INI }, { "service", L_INI }, { "list", L_SH },
+        { "json", L_JSON }, { "html", L_HTML }, { "htm", L_HTML }, { "xml", L_HTML }, { "svg", L_HTML },
+        { "md", L_MD }, { "build", L_PY },
+    };
+    for (size_t i = 0; i < sizeof map / sizeof map[0]; i++) if (!strcasecmp(x, map[i].ext)) return map[i].l;
+    if (!strcmp(b, "recipe") || !strcmp(b, "Makefile") || !strcmp(b, "meson.build")) return L_SH;
+    return L_NONE;
+}
+static bool is_kw(enum lang l, const char *w, int n) {
+    static const char *c[] = { "if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue",
+        "return", "goto", "struct", "union", "enum", "typedef", "static", "const", "extern", "inline", "sizeof",
+        "void", "int", "char", "long", "short", "unsigned", "signed", "float", "double", "bool", "true", "false",
+        "NULL", "nullptr", "class", "public", "private", "new", "delete", "function", "var", "let", "fn", "pub",
+        "impl", "use", "mut", "match", "import", "export", "package", "func", "this", "self", "auto", "size_t",
+        "#include", "#define", "#if", "#ifdef", "#ifndef", "#endif", "#else", "#pragma", NULL };
+    static const char *py[] = { "def", "class", "if", "elif", "else", "for", "while", "return", "import", "from",
+        "as", "with", "try", "except", "finally", "raise", "lambda", "yield", "in", "not", "and", "or", "is",
+        "None", "True", "False", "pass", "break", "continue", "global", "async", "await", "end", "local",
+        "then", "do", "function", "sub", "my", "elsif", "unless", "foreach", "project", "executable", NULL };
+    static const char *sh[] = { "if", "then", "else", "elif", "fi", "for", "in", "do", "done", "while", "until",
+        "case", "esac", "function", "return", "local", "export", "set", "exit", "echo", "cd", "true", "false",
+        "source", "shift", "read", "test", NULL };
+    const char **k = l == L_C ? c : l == L_PY ? py : l == L_SH ? sh : NULL;
+    for (; k && *k; k++) if ((int)strlen(*k) == n && !strncmp(*k, w, n)) return true;
+    return false;
+}
+static void colour(PangoAttrList *al, int a, int b, double r, double g, double bl, bool italic) {
+    PangoAttribute *at = pango_attr_foreground_new(r * 65535, g * 65535, bl * 65535);
+    at->start_index = a; at->end_index = b;
+    pango_attr_list_insert(al, at);
+    if (italic) {
+        PangoAttribute *it = pango_attr_style_new(PANGO_STYLE_ITALIC);
+        it->start_index = a; it->end_index = b;
+        pango_attr_list_insert(al, it);
+    }
+}
+#define C_KW   PINK
+#define C_STR  1.0, 0.86, 0.45
+#define C_COM  0.62, 0.55, 0.82
+#define C_NUM  CYAN
+#define C_TAG  VIOLET
+static void highlight(PangoAttrList *al, const char *s, int n, enum lang l) {
+    int i = 0;
+    if (l == L_MD) {                                       /* headings, lists, code */
+        int k = 0;
+        while (k < n && s[k] == ' ') k++;
+        if (k < n && s[k] == '#') colour(al, 0, n, C_KW, false);
+        else if (k + 1 < n && (s[k] == '-' || s[k] == '*') && s[k + 1] == ' ') colour(al, k, k + 1, C_NUM, false);
+        for (int j = 0; j < n; j++) if (s[j] == '`') { int e = j + 1; while (e < n && s[e] != '`') e++; colour(al, j, e < n ? e + 1 : n, C_STR, false); j = e; }
+        return;
+    }
+    while (i < n) {
+        char ch = s[i];
+        /* comments */
+        if ((l == L_C && ch == '/' && i + 1 < n && s[i + 1] == '/') ||
+            ((l == L_PY || l == L_SH) && ch == '#') || (l == L_INI && (ch == '#' || ch == ';') && i == 0)) {
+            colour(al, i, n, C_COM, true);
+            return;
+        }
+        if (l == L_C && ch == '/' && i + 1 < n && s[i + 1] == '*') {
+            int e = i + 2;
+            while (e + 1 < n && !(s[e] == '*' && s[e + 1] == '/')) e++;
+            e = e + 1 < n ? e + 2 : n;
+            colour(al, i, e, C_COM, true);
+            i = e;
+            continue;
+        }
+        if (l == L_C && i == 0) {                          /* comment continuation lines: " * text" */
+            int k = 0;
+            while (k < n && s[k] == ' ') k++;
+            if (k < n && s[k] == '*' && (k + 1 == n || s[k + 1] == ' ' || s[k + 1] == '/')) { colour(al, 0, n, C_COM, true); return; }
+        }
+        if (l == L_HTML && ch == '<') {
+            if (i + 3 < n && !strncmp(s + i, "<!--", 4)) {
+                const char *e = strstr(s + i, "-->");
+                int end = e && e - s < n ? (int)(e - s) + 3 : n;
+                colour(al, i, end, C_COM, true);
+                i = end;
+                continue;
+            }
+            int e = i + 1;
+            while (e < n && s[e] != ' ' && s[e] != '>') e++;
+            colour(al, i, e, C_KW, false);
+            i = e;
+            continue;
+        }
+        if (l == L_INI && i == 0 && ch == '[') { colour(al, 0, n, C_KW, false); return; }
+        if (l == L_INI && ch == '=') { colour(al, 0, i, C_NUM, false); colour(al, i + 1, n, C_STR, false); return; }
+        if (ch == '"' || ch == '\'' || (ch == '`' && l == L_C)) {
+            if (l == L_HTML && ch == '\'') { i++; continue; }
+            int e = i + 1;
+            while (e < n && s[e] != ch) { if (s[e] == '\\') e++; e++; }
+            e = e < n ? e + 1 : n;
+            bool key = l == L_JSON && ({ int k = e; while (k < n && s[k] == ' ') k++; k < n && s[k] == ':'; });
+            if (key) colour(al, i, e, C_NUM, false);
+            else colour(al, i, e, C_STR, false);
+            i = e;
+            continue;
+        }
+        if ((ch >= '0' && ch <= '9') && (i == 0 || !(isalnum((unsigned char)s[i - 1]) || s[i - 1] == '_'))) {
+            int e = i;
+            while (e < n && (isalnum((unsigned char)s[e]) || s[e] == '.' || s[e] == 'x')) e++;
+            if (l != L_HTML) colour(al, i, e, C_NUM, false);
+            i = e;
+            continue;
+        }
+        if (l == L_SH && ch == '$') {
+            int e = i + 1;
+            if (e < n && s[e] == '{') { while (e < n && s[e] != '}') e++; if (e < n) e++; }
+            else while (e < n && (isalnum((unsigned char)s[e]) || s[e] == '_')) e++;
+            colour(al, i, e, C_NUM, false);
+            i = e;
+            continue;
+        }
+        if (isalpha((unsigned char)ch) || ch == '_' || (ch == '#' && l == L_C)) {
+            int e = i + 1;
+            while (e < n && (isalnum((unsigned char)s[e]) || s[e] == '_')) e++;
+            if (is_kw(l, s + i, e - i)) colour(al, i, e, C_KW, false);
+            else if (l == L_JSON && ((e - i == 4 && !strncmp(s + i, "true", 4)) || (e - i == 4 && !strncmp(s + i, "null", 4)) ||
+                                     (e - i == 5 && !strncmp(s + i, "false", 5)))) colour(al, i, e, C_KW, false);
+            else if (e < n && s[e] == '(' && (l == L_C || l == L_PY)) colour(al, i, e, C_TAG, false);   /* calls */
+            i = e;
+            continue;
+        }
+        i++;
+    }
+}
+
 static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     if (!E.cw) {
         PangoLayout *l = pango_cairo_create_layout(cr);
@@ -597,6 +739,7 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     PangoLayout *pl = pango_cairo_create_layout(cr);
     PangoFontDescription *fd = pango_font_description_from_string(FONT);
     pango_layout_set_font_description(pl, fd);
+    enum lang lang = lang_of(E.path);
     char *exp = malloc(16);
     size_t expcap = 16;
     for (int i = first; i < last; i++) {
@@ -630,6 +773,10 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
             cairo_rectangle(cr, gutter + 4, y, w - gutter, LINE_H);
             cairo_clip(cr);
             pango_layout_set_text(pl, exp, o);
+            PangoAttrList *al = pango_attr_list_new();
+            if (lang != L_NONE && o < 4000) highlight(al, exp, (int)o, lang);
+            pango_layout_set_attributes(pl, al);
+            pango_attr_list_unref(al);
             int tw, th;
             pango_layout_get_pixel_size(pl, &tw, &th);
             cairo_set_source_rgba(cr, 0.93, 0.92, 1, 1);

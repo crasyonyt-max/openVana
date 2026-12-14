@@ -29,3 +29,5 @@ install_data('vana-installer.desktop', install_dir : get_option('datadir') / 'ap
 executable('vana-notepad', 'notepad.c', dependencies : uidep, install : true)
 install_data('notepad.desktop', install_dir : get_option('datadir') / 'applications')
 install_data('vana-install', install_dir : get_option('bindir'), install_mode : 'rwxr-xr-x')
+executable('vana-monitor', 'monitor.c', dependencies : uidep, install : true)
+install_data('vana-monitor.desktop', install_dir : get_option('datadir') / 'applications')
