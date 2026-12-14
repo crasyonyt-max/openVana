@@ -78,6 +78,21 @@ A complete everyday desktop operating system, built entirely from source:
    ![Files menu](docs/files-menu.png)
    ![Appearance](docs/appearance.png)
 
+   **More apps:** Music (vana-music, plays ~/Music with GStreamer), System Monitor (CPU, memory, network
+   graphs, end programs), Software (browse, install, update and remove vpm packages), and a Welcome tour
+   on the first login (look, Wi-Fi, keys, programs). Notepad colours code (C, Python, shell, JS, JSON,
+   HTML, Markdown, …).
+
+   **Bluetooth and printing:** BlueZ and CUPS are included. Settings → Bluetooth turns it on, searches,
+   pairs, connects and forgets devices; Settings → Printers adds network printers by address (driverless
+   IPP Everywhere / AirPrint), prints a test page and picks the default.
+
+   ![Music](docs/music.png)
+   ![System Monitor](docs/monitor.png)
+   ![Software](docs/software.png)
+   ![Welcome](docs/welcome.png)
+   ![Printers](docs/printers.png)
+
    **Signed updates:** `vpm update` only accepts a package list signed with a trusted key
    (`/etc/vpm/keys`, Ed25519). CI signs with the `VPM_SIGNING_KEY` secret; `vpm-keygen` makes a new key pair.
 
@@ -137,3 +152,7 @@ It starts automatically after login on the first console (boot with `openvana.co
 | Alt+Tab | Next window |
 | Ctrl+Alt+F1…F6 | Switch console |
 | Ctrl+Alt+Backspace | Log out |
+| Super+E | Files |
+| Super+← / Super+→ | Window to the left / right half |
+| Super+L | Lock the screen |
+| Print / Shift+Print | Screenshot of the screen / an area |
