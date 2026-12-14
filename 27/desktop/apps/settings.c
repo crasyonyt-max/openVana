@@ -644,11 +644,24 @@ static void page_users(vui *u, cairo_t *cr, double x, double y, double w, double
 static void page_updates(vui *u, cairo_t *cr, double x, double y, double w, double h) {
     vui_panel(cr, x, y, w, 120, 14);
     text(cr, "Software updates", "DejaVu Sans Bold 16px", x + 24, y + 32, 0, 1, 1, 1, 1, 0);
-    vui_wrap(cr, "openVana 27 gets updates through vpm, its package manager. Updating opens a terminal that shows "
-             "what is installed.", x + 24, y + 52, w - 48, 3, 0.8);
+    vui_wrap(cr, "openVana 27 gets updates through vpm, its package manager. Updates are signed: vpm only "
+             "accepts a package list signed with a trusted openVana key, and every package must match its "
+             "checksum in that list.", x + 24, y + 52, w - 48, 3, 0.8);
+    {
+        int nk = 0;
+        DIR *kd = opendir("/etc/vpm/keys");
+        struct dirent *e;
+        while (kd && (e = readdir(kd)))
+            if (strstr(e->d_name, ".pem")) nk++;
+        if (kd) closedir(kd);
+        char kb[96];
+        snprintf(kb, sizeof kb, nk ? "\xe2\x9c\x93  %d trusted signing key%s" : "No trusted signing keys: updates are refused",
+                 nk, nk == 1 ? "" : "s");
+        text(cr, kb, "DejaVu Sans 13px", x + 24, y + 104, 0, nk ? 0.25 : 1, nk ? 0.84 : 0.4, nk ? 1 : 0.5, 1, 0);
+    }
     if (vui_button(u, cr, x, y + 140, 220, 42, "Update now", VUI_PRIMARY)) {
         const char *const a[] = { "foot", "-T", "Updates", "sh", "-c",
-                                  "vpm update && vpm upgrade; echo; echo 'Done. Press Enter to close.'; read x", NULL };
+                                  "sudo vpm update && sudo vpm upgrade; echo; echo 'Done. Press Enter to close.'; read x", NULL };
         run_bg(a);
     }
     if (vui_button(u, cr, x + 232, y + 140, 220, 42, "Installed packages", VUI_NORMAL)) {

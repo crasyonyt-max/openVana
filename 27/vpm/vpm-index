@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """vpm-index — write index.json for a directory of .vpm packages.
-Usage: vpm-index DIR   (keeps only the newest version of each package)"""
-import hashlib, importlib.machinery, json, os, sys
+Usage: vpm-index DIR [KEY.pem]   (keeps only the newest version of each package)
+With a private Ed25519 key (argument or $VPM_SIGNING_KEY: a file, or the PEM text itself)
+it also writes index.json.sig, which "vpm update" checks against /etc/vpm/keys."""
+import hashlib, importlib.machinery, json, os, subprocess, sys, tempfile
 vpm = importlib.machinery.SourceFileLoader("vpm", os.path.join(os.path.dirname(os.path.abspath(__file__)), "vpm")).load_module()
 d = sys.argv[1]
 best = {}
@@ -18,3 +20,18 @@ for f in sorted(os.listdir(d)):
 json.dump({"distribution": "openVana 27", "packages": sorted(best.values(), key=lambda p: p["name"])},
           open(os.path.join(d, "index.json"), "w"), indent=1)
 print(f"{len(best)} packages in {d}/index.json")
+key = sys.argv[2] if len(sys.argv) > 2 else os.environ.get("VPM_SIGNING_KEY", "")
+if key:
+    tmp = None
+    if "PRIVATE KEY" in key:
+        tmp = tempfile.NamedTemporaryFile("w", suffix=".pem", delete=False)
+        tmp.write(key.strip() + "\n"); tmp.close(); key = tmp.name
+    try:
+        subprocess.run(["openssl", "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", os.path.join(d, "index.json"),
+                        "-out", os.path.join(d, "index.json.sig")], check=True)
+    finally:
+        if tmp:
+            os.remove(tmp.name)
+    print("signed: index.json.sig")
+else:
+    print("not signed (no key): vpm update will refuse this index", file=sys.stderr)

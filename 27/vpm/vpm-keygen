@@ -1,0 +1,11 @@
+#!/bin/sh
+# vpm-keygen DIR — make a new Ed25519 signing key pair for a vpm repository:
+#   DIR/vpm-signing-key.pem  private, keep it secret (GitHub secret VPM_SIGNING_KEY)
+#   DIR/vpm-public-key.pem   public, goes to /etc/vpm/keys/ (27/vpm/keys/ in the repository)
+set -e
+d=${1:?usage: vpm-keygen DIR}
+mkdir -p "$d"
+umask 077
+openssl genpkey -algorithm ed25519 -out "$d/vpm-signing-key.pem"
+openssl pkey -in "$d/vpm-signing-key.pem" -pubout -out "$d/vpm-public-key.pem"
+echo "private: $d/vpm-signing-key.pem   public: $d/vpm-public-key.pem"

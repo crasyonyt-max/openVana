@@ -102,11 +102,14 @@ jobs:
       - name: Publish vpm package source
         env:
           GH_TOKEN: ${{ github.token }}
+          VPM_SIGNING_KEY: ${{ secrets.VPM_SIGNING_KEY }}
         run: |
           sudo chown -R "$(id -u)" /mnt/repo
+          [ -n "$VPM_SIGNING_KEY" ] || { echo "::error::secret VPM_SIGNING_KEY is missing, vpm update would refuse the index"; exit 1; }
+          ./27/vpm/vpm-index /mnt/repo
           gh release view vpm-27 >/dev/null 2>&1 || gh release create vpm-27 --prerelease --latest=false \
             --title "openVana 27 packages (vpm)" --notes "Package source of the openVana 27 package manager vpm. Used by: vpm update / vpm install."
-          gh release upload vpm-27 /mnt/repo/*.vpm /mnt/repo/index.json --clobber
+          gh release upload vpm-27 /mnt/repo/*.vpm /mnt/repo/index.json /mnt/repo/index.json.sig --clobber
 
       - name: Report failure
         if: failure()
