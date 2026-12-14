@@ -32,9 +32,10 @@
 #define NAV_W 230
 
 /* most used first */
-enum page { P_NETWORK, P_SOUND, P_APPEARANCE, P_UPDATES, P_KEYBOARD, P_TIME, P_USERS, P_SYSTEM, P_COUNT };
-static const char *page_names[P_COUNT] = { "Network", "Sound", "Appearance", "Updates", "Keyboard", "Date & time", "Users",
-                                           "System" };
+enum page { P_NETWORK, P_BLUETOOTH, P_SOUND, P_APPEARANCE, P_PRINTERS, P_UPDATES, P_KEYBOARD, P_TIME, P_USERS, P_SYSTEM,
+           P_COUNT };
+static const char *page_names[P_COUNT] = { "Network", "Bluetooth", "Sound", "Appearance", "Printers", "Updates", "Keyboard",
+                                           "Date & time", "Users", "System" };
 
 static const struct { const char *label, *keymap, *xkb; } layouts[] = {
     { "English (US)", "us", "us" },          { "German", "de-latin1", "de" },       { "English (UK)", "uk", "gb" },
@@ -77,6 +78,16 @@ static struct {
     struct { char path[128], name[64], type[16]; int dbm; bool connected, known; } nets[32];
     int nnets, wsel;
     char wpass[128];
+    /* Bluetooth (bluetoothctl) */
+    bool have_bt, bt_on;
+    struct { char mac[18], name[64]; bool paired, connected; } bt[32];
+    int nbt, btsel;
+    time_t bt_scan_until, bt_last;
+    /* printers (CUPS) */
+    bool have_cups;
+    struct { char name[64], state[96]; bool def; } pr[16];
+    int npr, prsel;
+    char praddr[128], prname[64];
 } S;
 
 static void say(bool err, const char *fmt, ...) {
@@ -294,6 +305,64 @@ static void load_time(void) {
     }
     qsort(S.zones + 1, S.nzones - 1, sizeof *S.zones, zcmp);
 }
+
+/* ---------- Bluetooth ---------- */
+static bool capture(const char *const argv[], char *out, size_t n);
+static void load_bt(void) {
+    static char buf[8192];
+    const char *const show[] = { "bluetoothctl", "--timeout", "2", "show", NULL };
+    S.have_bt = access("/usr/bin/bluetoothctl", X_OK) == 0 && capture(show, buf, sizeof buf) && strstr(buf, "Controller");
+    S.bt_on = S.have_bt && strstr(buf, "Powered: yes");
+    S.nbt = 0;
+    if (!S.have_bt) return;
+    const char *const all[] = { "bluetoothctl", "devices", NULL }, *const paired[] = { "bluetoothctl", "devices", "Paired", NULL },
+                      *const conn[] = { "bluetoothctl", "devices", "Connected", NULL };
+    static char pb[4096], cb[4096];
+    capture(paired, pb, sizeof pb);
+    capture(conn, cb, sizeof cb);
+    capture(all, buf, sizeof buf);
+    for (char *l = strtok(buf, "\n"); l && S.nbt < 32; l = strtok(NULL, "\n")) {
+        char mac[18], name[64] = "";
+        if (sscanf(l, "Device %17s %63[^\n]", mac, name) < 1) continue;
+        snprintf(S.bt[S.nbt].mac, sizeof S.bt[0].mac, "%s", mac);
+        snprintf(S.bt[S.nbt].name, sizeof S.bt[0].name, "%s", name[0] ? name : mac);
+        S.bt[S.nbt].paired = strstr(pb, mac) != NULL;
+        S.bt[S.nbt].connected = strstr(cb, mac) != NULL;
+        S.nbt++;
+    }
+    /* paired and connected first */
+    for (int i = 0; i < S.nbt; i++)
+        for (int j = i + 1; j < S.nbt; j++)
+            if (S.bt[j].connected * 2 + S.bt[j].paired > S.bt[i].connected * 2 + S.bt[i].paired) {
+                __typeof__(S.bt[0]) t = S.bt[i]; S.bt[i] = S.bt[j]; S.bt[j] = t;
+            }
+    S.bt_last = time(NULL);
+}
+
+/* ---------- printers ---------- */
+static void load_printers(void) {
+    static char buf[8192], def[256];
+    S.have_cups = access("/usr/bin/lpstat", X_OK) == 0;
+    S.npr = 0;
+    if (!S.have_cups) return;
+    const char *const d[] = { "lpstat", "-d", NULL }, *const p[] = { "lpstat", "-p", NULL };
+    def[0] = 0;
+    capture(d, def, sizeof def);                            /* "system default destination: NAME" */
+    char *dn = strstr(def, ": ");
+    dn = dn ? dn + 2 : NULL;
+    if (dn) dn[strcspn(dn, "\n")] = 0;
+    if (!capture(p, buf, sizeof buf)) buf[0] = 0;
+    for (char *l = strtok(buf, "\n"); l && S.npr < 16; l = strtok(NULL, "\n")) {
+        char name[64];
+        if (sscanf(l, "printer %63s", name) != 1) continue;
+        snprintf(S.pr[S.npr].name, sizeof S.pr[0].name, "%s", name);
+        const char *st = strstr(l, " is idle") ? "Ready" : strstr(l, "printing") ? "Printing…" : strstr(l, "disabled") ? "Paused" : "";
+        snprintf(S.pr[S.npr].state, sizeof S.pr[0].state, "%s", st);
+        S.pr[S.npr].def = dn && !strcmp(dn, name);
+        S.npr++;
+    }
+}
+
 static void load_page(enum page p) {
     S.msg[0] = 0;
     if (p == P_SYSTEM) load_system();
@@ -301,6 +370,8 @@ static void load_page(enum page p) {
     if (p == P_KEYBOARD) load_keyboard();
     if (p == P_TIME) load_time();
     if (p == P_NETWORK) { S.wsel = -1; load_wifi(); }
+    if (p == P_BLUETOOTH) { S.btsel = -1; load_bt(); }
+    if (p == P_PRINTERS) { S.prsel = -1; load_printers(); }
 }
 
 /* ---------- pages ---------- */
@@ -837,6 +908,150 @@ static void page_updates(vui *u, cairo_t *cr, double x, double y, double w, doub
     }
 }
 
+
+static void page_bluetooth(vui *u, cairo_t *cr, double x, double y, double w, double h) {
+    if (!S.have_bt) {
+        vui_wrap(cr, access("/usr/bin/bluetoothctl", X_OK) ? "Bluetooth is not installed. Install the \"bluez\" package in Software."
+                                                           : "No Bluetooth adapter was found (or the Bluetooth service is not running).",
+                 x + 8, y + 10, w - 16, 3, 0.7);
+        return;
+    }
+    vui_panel(cr, x, y, w, 64, 10);
+    text(cr, "Bluetooth", "DejaVu Sans Bold 15px", x + 24, y + 32, 0, 1, 1, 1, 1, 0);
+    text(cr, S.bt_on ? "On — other devices can find this computer while this page is open" : "Off", "DejaVu Sans 12px",
+         x + 130, y + 33, w - 240, 1, 1, 1, 0.6, 0);
+    bool on = S.bt_on;
+    if (vui_toggle(u, cr, x + w - 80, y + 20, &on)) {
+        const char *const a[] = { "bluetoothctl", "power", on ? "on" : "off", NULL };
+        run(a, NULL);
+        load_bt();
+    }
+    if (!S.bt_on) return;
+    double ry = y + 84;
+    time_t now = time(NULL);
+    bool scanning = now < S.bt_scan_until;
+    if (scanning && now - S.bt_last >= 2) load_bt();
+    if (!scanning && S.bt_scan_until && now - S.bt_scan_until < 3) { load_bt(); S.bt_scan_until = 0; vui_every(u, 30000); }
+    text(cr, "Devices", "DejaVu Sans Bold 14px", x + 8, ry + 12, 0, 1, 1, 1, 1, 0);
+    if (vui_button(u, cr, x + w - 160, ry - 4, 160, 32, scanning ? "Searching…" : "Search for devices", scanning ? VUI_NORMAL : VUI_PRIMARY) && !scanning) {
+        const char *const a[] = { "bluetoothctl", "--timeout", "15", "scan", "on", NULL };
+        run_bg(a);
+        S.bt_scan_until = now + 15;
+        vui_every(u, 1000);
+    }
+    ry += 40;
+    if (!S.nbt) {
+        vui_wrap(cr, scanning ? "Looking for devices nearby… Make sure your device is in pairing mode."
+                              : "No devices yet. Put your headphones, mouse or keyboard in pairing mode and click \"Search for devices\".",
+                 x + 8, ry, w - 16, 2, 0.65);
+        return;
+    }
+    int rows = (int)((h - (ry - y) - 50) / 50);
+    for (int i = 0; i < S.nbt && i < rows; i++) {
+        double r = ry + i * 50;
+        if (vui_row(u, cr, x, r, w, 46, S.btsel == i)) S.btsel = i;
+        text(cr, S.bt[i].name, "DejaVu Sans Bold 13px", x + 20, r + 15, w - 360, 1, 1, 1, 1, 0);
+        text(cr, S.bt[i].connected ? "Connected" : S.bt[i].paired ? "Paired" : S.bt[i].mac, "DejaVu Sans 11px", x + 20, r + 33,
+             w - 360, S.bt[i].connected ? 0.3 : 1, 1, S.bt[i].connected ? 0.6 : 1, S.bt[i].connected ? 1 : 0.5, 0);
+        const char *mac = S.bt[i].mac;
+        if (S.bt[i].connected) {
+            if (vui_button(u, cr, x + w - 150, r + 7, 140, 32, "Disconnect", VUI_NORMAL)) {
+                const char *const a[] = { "bluetoothctl", "disconnect", mac, NULL };
+                run(a, NULL);
+                load_bt();
+            }
+        } else if (S.bt[i].paired) {
+            if (vui_button(u, cr, x + w - 300, r + 7, 140, 32, "Connect", VUI_PRIMARY)) {
+                const char *const a[] = { "bluetoothctl", "--timeout", "15", "connect", mac, NULL };
+                int r = run(a, NULL);
+                say(r != 0, r == 0 ? "Connected." : "Could not connect. Is the device switched on?");
+                load_bt();
+            }
+            if (vui_button(u, cr, x + w - 150, r + 7, 140, 32, "Forget", VUI_DANGER)) {
+                const char *const a[] = { "bluetoothctl", "remove", mac, NULL };
+                run(a, NULL);
+                say(false, "The device was forgotten.");
+                load_bt();
+            }
+        } else if (vui_button(u, cr, x + w - 150, r + 7, 140, 32, "Pair", VUI_PRIMARY)) {
+            const char *const p[] = { "bluetoothctl", "--timeout", "20", "pair", mac, NULL };
+            const char *const t[] = { "bluetoothctl", "trust", mac, NULL };
+            const char *const c[] = { "bluetoothctl", "--timeout", "15", "connect", mac, NULL };
+            run(p, NULL);
+            run(t, NULL);
+            run(c, NULL);
+            load_bt();
+            bool ok = false;
+            for (int k = 0; k < S.nbt; k++) if (!strcmp(S.bt[k].mac, mac)) ok = S.bt[k].paired;
+            say(!ok, ok ? "Paired." : "Pairing did not work. Put the device in pairing mode and try again.");
+        }
+    }
+}
+
+static void page_printers(vui *u, cairo_t *cr, double x, double y, double w, double h) {
+    if (!S.have_cups) {
+        vui_wrap(cr, "Printing is not installed. Install the \"cups\" package in Software.", x + 8, y + 10, w - 16, 2, 0.7);
+        return;
+    }
+    double ry = y;
+    if (!S.npr) {
+        vui_wrap(cr, "No printers yet. Most network printers (IPP Everywhere / AirPrint, nearly every printer made "
+                     "since 2015) work without drivers: type the printer's address below.", x + 8, ry, w - 16, 3, 0.7);
+        ry += 70;
+    }
+    for (int i = 0; i < S.npr; i++) {
+        if (vui_row(u, cr, x, ry, w, 54, S.prsel == i)) S.prsel = i;
+        text(cr, S.pr[i].name, "DejaVu Sans Bold 14px", x + 20, ry + 17, w - 480, 1, 1, 1, 1, 0);
+        char st[128];
+        snprintf(st, sizeof st, "%s%s", S.pr[i].state, S.pr[i].def ? (S.pr[i].state[0] ? "  ·  Default" : "Default") : "");
+        text(cr, st, "DejaVu Sans 11px", x + 20, ry + 38, w - 480, CYAN, 0.85, 0);
+        const char *name = S.pr[i].name;
+        if (vui_button(u, cr, x + w - 450, ry + 11, 140, 32, "Test page", VUI_PRIMARY)) {
+            const char *const a[] = { "lp", "-d", name, "/usr/share/cups/data/testprint", NULL };
+            int r = run(a, NULL);
+            say(r != 0, r == 0 ? "The test page was sent." : "Could not send the test page.");
+        }
+        if (!S.pr[i].def && vui_button(u, cr, x + w - 300, ry + 11, 140, 32, "Make default", VUI_NORMAL)) {
+            const char *const a[] = { "lpadmin", "-d", name, NULL };
+            if (!admin()) say(true, LOCKED_MSG);
+            else { prun(a, NULL); load_printers(); }
+        }
+        if (vui_button(u, cr, x + w - 150, ry + 11, 140, 32, "Remove", VUI_DANGER)) {
+            const char *const a[] = { "lpadmin", "-x", name, NULL };
+            if (!admin()) say(true, LOCKED_MSG);
+            else { prun(a, NULL); load_printers(); say(false, "The printer was removed."); }
+        }
+        ry += 60;
+    }
+    ry += 14;
+    vui_panel(cr, x, ry, w, 132, 12);
+    text(cr, "Add a network printer", "DejaVu Sans Bold 14px", x + 20, ry + 24, 0, 1, 1, 1, 1, 0);
+    text(cr, "Address (IP or name)", "DejaVu Sans 12px", x + 20, ry + 60, 0, 1, 1, 1, 0.7, 0);
+    vui_entry(u, cr, 80, x + 180, ry + 44, w - 380, 32, S.praddr, sizeof S.praddr, "192.168.1.50", false);
+    text(cr, "Name", "DejaVu Sans 12px", x + 20, ry + 100, 0, 1, 1, 1, 0.7, 0);
+    vui_entry(u, cr, 81, x + 180, ry + 84, w - 380, 32, S.prname, sizeof S.prname, "Office", false);
+    if (vui_button(u, cr, x + w - 180, ry + 64, 160, 36, "Add printer", VUI_PRIMARY)) {
+        char name[64] = "", uri[256];
+        size_t nl = 0;
+        for (const char *c = S.prname[0] ? S.prname : S.praddr; *c && nl < sizeof name - 1; c++)
+            name[nl++] = isalnum((unsigned char)*c) || *c == '-' || *c == '_' ? *c : '_';
+        name[nl] = 0;
+        if (strstr(S.praddr, "://")) snprintf(uri, sizeof uri, "%s", S.praddr);
+        else snprintf(uri, sizeof uri, "ipp://%s/ipp/print", S.praddr);
+        if (!S.praddr[0]) say(true, "Type the printer's address first.");
+        else if (!admin()) say(true, LOCKED_MSG);
+        else {
+            const char *const a[] = { "lpadmin", "-p", name, "-E", "-v", uri, "-m", "everywhere", NULL };
+            if (prun(a, NULL) == 0) {
+                if (!S.npr) { const char *const d[] = { "lpadmin", "-d", name, NULL }; prun(d, NULL); }
+                say(false, "Added %s.", name);
+                S.praddr[0] = S.prname[0] = 0;
+            } else say(true, "The printer did not answer at %s. Check the address and that it is switched on.", S.praddr);
+            load_printers();
+        }
+    }
+}
+
 /* ---------- window ---------- */
 static void nav_glyph(cairo_t *cr, int p, double x, double y) {
     cairo_save(cr);
@@ -855,6 +1070,9 @@ static void nav_glyph(cairo_t *cr, int p, double x, double y) {
         cairo_move_to(cr, 10, 6); cairo_line_to(cr, 10, 10); cairo_move_to(cr, 4, 14); cairo_line_to(cr, 4, 10); cairo_line_to(cr, 16, 10); cairo_line_to(cr, 16, 14); break;
     case P_USERS: cairo_new_sub_path(cr); cairo_arc(cr, 10, 6, 4, 0, 6.3); cairo_move_to(cr, 2, 19); cairo_curve_to(cr, 2, 11, 18, 11, 18, 19); break;
     case P_UPDATES: cairo_new_sub_path(cr); cairo_arc(cr, 10, 10, 7, -2.6, 2.2); cairo_move_to(cr, 3, 2); cairo_line_to(cr, 4, 6); cairo_line_to(cr, 8, 5); break;
+    case P_BLUETOOTH: cairo_move_to(cr, 5, 6); cairo_line_to(cr, 15, 14); cairo_line_to(cr, 10, 18); cairo_line_to(cr, 10, 2);
+        cairo_line_to(cr, 15, 6); cairo_line_to(cr, 5, 14); break;
+    case P_PRINTERS: cairo_rectangle(cr, 5, 1, 10, 5); cairo_rectangle(cr, 1, 6, 18, 8); cairo_rectangle(cr, 5, 11, 10, 7); break;
     case P_APPEARANCE: cairo_new_sub_path(cr); cairo_arc(cr, 10, 10, 8, 0, 6.3); cairo_new_sub_path(cr); cairo_arc(cr, 7, 8, 1.6, 0, 6.3);
         cairo_new_sub_path(cr); cairo_arc(cr, 12, 6, 1.6, 0, 6.3); cairo_new_sub_path(cr); cairo_arc(cr, 14, 11, 1.6, 0, 6.3); break;
     }
@@ -889,7 +1107,7 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     double x = NAV_W + 32, y = 28, cw = w - NAV_W - 64;
     vui_heading(cr, page_names[S.page], x, y + 6);
     /* Unlock: pages that change the system ask for the administrator password once */
-    bool needs_admin = S.page == P_SYSTEM || S.page == P_KEYBOARD || S.page == P_TIME || S.page == P_USERS;
+    bool needs_admin = S.page == P_PRINTERS || S.page == P_SYSTEM || S.page == P_KEYBOARD || S.page == P_TIME || S.page == P_USERS;
     if (needs_admin && !is_root()) {
         if (S.unlocked) text(cr, "Unlocked", "DejaVu Sans Bold 12px", x + cw - 90, y + 6, 90, 0.3, 1, 0.6, 1, 0);
         else if (!S.unlocking) {
@@ -920,6 +1138,8 @@ static void draw(vui *u, cairo_t *cr, int w, int h, void *data) {
     case P_USERS: page_users(u, cr, x, y, cw, ch); break;
     case P_UPDATES: page_updates(u, cr, x, y, cw, ch); break;
     case P_APPEARANCE: page_appearance(u, cr, x, y, cw, ch); break;
+    case P_BLUETOOTH: page_bluetooth(u, cr, x, y, cw, ch); break;
+    case P_PRINTERS: page_printers(u, cr, x, y, cw, ch); break;
     default: break;
     }
     if (S.msg[0]) {

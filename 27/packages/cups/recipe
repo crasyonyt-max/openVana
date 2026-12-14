@@ -1,0 +1,23 @@
+# cups — printing; network printers that speak IPP Everywhere / AirPrint work without drivers.
+# Settings → Printers adds and removes them (lpadmin) and prints a test page.
+version=2.4.16
+source=https://github.com/OpenPrinting/cups/releases/download/v2.4.16/cups-2.4.16-source.tar.gz
+md5=53cccb5d69eaed7e4c6fe66fa12b11c4
+depends=""
+description="Printing system (CUPS)"
+build() {
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --libdir=/usr/lib \
+                --with-tls=openssl --disable-pam --disable-libusb --without-rcdir \
+                --with-systemd=/usr/lib/systemd/system --with-docdir=/usr/share/cups/doc \
+                --with-system-groups="lpadmin wheel"
+    make -j4
+    make BUILDROOT= install
+    getent group lpadmin >/dev/null || groupadd -r lpadmin
+    getent group lp >/dev/null || groupadd -g 7 lp
+    getent passwd lp >/dev/null || useradd -c "Print Service User" -d /var/spool/cups -g lp -s /bin/false -u 9 lp || true
+}
+post_install() {
+    getent group lp >/dev/null || groupadd -g 7 lp
+    getent passwd lp >/dev/null || useradd -c "Print Service User" -d /var/spool/cups -g lp -s /bin/false -u 9 lp || true
+    systemctl enable cups.socket cups.path cups.service 2>/dev/null || true
+}

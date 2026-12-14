@@ -1,0 +1,23 @@
+# bluez — Bluetooth stack (bluetoothd, bluetoothctl); Settings → Bluetooth talks to it over D-Bus
+version=5.88
+source=https://www.kernel.org/pub/linux/bluetooth/bluez-5.88.tar.xz
+md5=1222e494c7d53336941d2319868062e2
+depends=""
+description="Bluetooth daemon and tools (bluetoothctl)"
+build() {
+    ./configure --prefix=/usr --sysconfdir=/etc --localstatedir=/var --libexecdir=/usr/libexec \
+                --disable-manpages --disable-obex --disable-cups --disable-mesh --disable-midi \
+                --enable-library --with-systemdsystemunitdir=/usr/lib/systemd/system \
+                --with-systemduserunitdir=/usr/lib/systemd/user
+    make -j4
+    make install
+    # turn adapters on when they appear
+    mkdir -p /etc/bluetooth
+    printf '[Policy]\nAutoEnable=true\n' > /etc/bluetooth/main.conf
+    # people in the wheel group may use Bluetooth (pair, connect) without being root
+    sed -i 's|<policy context="default">|<policy group="wheel">\n    <allow send_destination="org.bluez"/>\n  </policy>\n  <policy context="default">|' \
+        /usr/share/dbus-1/system.d/bluetooth.conf
+}
+post_install() {
+    systemctl enable bluetooth.service 2>/dev/null || true
+}

@@ -1,4 +1,4 @@
-project('vanawm', 'c', version : '27.0.7', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
+project('vanawm', 'c', version : '27.0.8', default_options : ['c_std=gnu11', 'warning_level=2', 'buildtype=release'])
 add_project_arguments('-DWLR_USE_UNSTABLE', '-Wno-unused-parameter', '-Wno-format-truncation', language : 'c')
 cc = meson.get_compiler('c')
 m = cc.find_library('m')
