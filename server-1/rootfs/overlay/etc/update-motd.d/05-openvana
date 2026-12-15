@@ -3,7 +3,7 @@
 . /etc/os-release
 ips=$(ip -o -4 addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | paste -sd ' ')
 case "$(uname -r)" in
-    *-vanakernel2.0-hydra) kernel="VanaKernel 2.0 Hydra $(uname -r | sed 's/-vanakernel2.0-hydra$//')" ;;
+    *-vanakernel2.0-hydra) kernel="VanaKernel 2.0 Hydra (Linux $(uname -r | sed 's/-vanakernel2.0-hydra$//'))" ;;
     *-vanakernel-hydra) kernel="VanaKernel Hydra $(uname -r | sed 's/-vanakernel-hydra$//')" ;;
     *)                  kernel="Debian kernel $(uname -r) (fallback)" ;;
 esac
