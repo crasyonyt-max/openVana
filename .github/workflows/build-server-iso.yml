@@ -83,7 +83,7 @@ jobs:
           gh release create server-1 "$ISO" "$ISO.sha256" out/kernel/*.deb \
             --latest=false \
             --title "openVana Server 1.0" \
-            --notes "openVana Server 1.0: Debian 13 based server OS with VanaKernel 2.0 Hydra $(cat out/kernel/release). Bootable ISO (BIOS + UEFI, live system + installer). The .deb files are the VanaKernel 2.0 Hydra kernel and headers. Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
+            --notes "openVana Server 1.0: Debian 13 based server OS with VanaKernel 2.0 Hydra (Linux $(cut -d- -f1 out/kernel/release)). Bootable ISO (BIOS + UEFI, live system + installer). The .deb files are the VanaKernel 2.0 Hydra kernel and headers. Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
 
       - name: Report failure
         if: failure()

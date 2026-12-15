@@ -244,7 +244,9 @@ static void load_system(void) {
     if (!read_line("/etc/os-release", "PRETTY_NAME=", S.os, sizeof S.os)) snprintf(S.os, sizeof S.os, "openVana 27");
     struct utsname u;
     uname(&u);
-    snprintf(S.kernel, sizeof S.kernel, "%s %s", u.sysname, u.release);
+    char *vk = strstr(u.release, "-VanaKernel2.0");          /* "7.3.9-VanaKernel2.0" -> "VanaKernel 2.0 (Linux 7.3.9)" */
+    if (vk) snprintf(S.kernel, sizeof S.kernel, "VanaKernel 2.0 (Linux %.*s)", (int)(vk - u.release), u.release);
+    else snprintf(S.kernel, sizeof S.kernel, "%s %s", u.sysname, u.release);
     snprintf(S.host, sizeof S.host, "%s", u.nodename);
     snprintf(S.hostbuf, sizeof S.hostbuf, "%s", u.nodename);
     char cpu[160] = "";
