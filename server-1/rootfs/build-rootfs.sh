@@ -1,6 +1,6 @@
 #!/bin/bash
 # Assemble the openVana Server root filesystem: Debian 13 (trixie) via mmdebstrap,
-# VanaKernel Hydra .deb, openVana configuration overlay, live-session user.
+# VanaKernel 2.0 Hydra .deb, openVana configuration overlay, live-session user.
 # Run as root (inside the Containerfile build environment, --privileged).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -39,14 +39,14 @@ printf '#!/bin/sh\nexit 101\n' > "$ROOT/usr/sbin/policy-rc.d"   # no services st
 chmod +x "$ROOT/usr/sbin/policy-rc.d"
 rm -f "$ROOT/etc/resolv.conf"; cp /etc/resolv.conf "$ROOT/etc/resolv.conf"   # network for the build steps
 
-echo "==> VanaKernel Hydra"
-if ls "$OUT"/kernel/linux-image-*-vanakernel-hydra_*.deb >/dev/null 2>&1; then
-    cp "$OUT"/kernel/linux-image-*-vanakernel-hydra_*.deb "$ROOT/tmp/"
+echo "==> VanaKernel 2.0 Hydra"
+if ls "$OUT"/kernel/linux-image-*-vanakernel2.0-hydra_*.deb >/dev/null 2>&1; then
+    cp "$OUT"/kernel/linux-image-*-vanakernel2.0-hydra_*.deb "$ROOT/tmp/"
     in_root sh -c 'dpkg -i /tmp/linux-image-*.deb && rm -f /tmp/linux-image-*.deb'
 elif [ "${ALLOW_NO_HYDRA:-0}" = 1 ]; then
-    echo "WARNING: no VanaKernel Hydra package found, test build with the Debian kernel only"
+    echo "WARNING: no VanaKernel 2.0 Hydra package found, test build with the Debian kernel only"
 else
-    echo "VanaKernel Hydra package missing: run kernel/build-kernel.sh first"; exit 1
+    echo "VanaKernel 2.0 Hydra package missing: run kernel/build-kernel.sh first"; exit 1
 fi
 
 echo "==> openVana configuration"

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build VanaKernel: upstream stable Linux + the openVana configuration fragment.
+# Build VanaKernel 2.0: upstream stable Linux + the openVana configuration fragment.
 # Output: out/kernel/bzImage and out/kernel/modules/lib/modules/<ver>/
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -16,7 +16,7 @@ if [ ! -d "$SRC" ]; then
 fi
 
 cd "$SRC"
-# Apply VanaKernel branding patches, if any (idempotent via a stamp file).
+# Apply VanaKernel 2.0 branding patches, if any (idempotent via a stamp file).
 for p in "$HERE"/patches/*.patch; do
     [ -e "$p" ] || continue
     stamp=".vana-$(basename "$p").applied"
@@ -32,4 +32,4 @@ cp arch/x86/boot/bzImage "$OUT/kernel/bzImage"
 rm -rf "$OUT/kernel/modules"
 make INSTALL_MOD_PATH="$OUT/kernel/modules" INSTALL_MOD_STRIP=1 modules_install
 make -s kernelrelease > "$OUT/kernel/release"
-echo "VanaKernel $(cat "$OUT/kernel/release") built."
+echo "VanaKernel 2.0 $(cat "$OUT/kernel/release") built."

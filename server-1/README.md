@@ -1,7 +1,7 @@
 # openVana Server 1.0
 
 A stable server operating system based on **Debian 13 "trixie"** with its own
-kernel, **VanaKernel Hydra**. It runs Debian software (`.deb`) natively and
+kernel, **VanaKernel 2.0 Hydra**. It runs Debian software (`.deb`) natively and
 Windows programs (`.exe` / `.msi`) through Wine, with or without a screen.
 
 **Download:** [openVana Server 1.0 release](https://github.com/crasyonyt-max/openVana/releases/tag/server-1)
@@ -30,7 +30,7 @@ All screenshots are from openVana Server 1.0 running in a virtual machine.
 | Part | Details |
 |---|---|
 | **Base** | Debian 13 "trixie" (stable), with Debian's security updates |
-| **VanaKernel Hydra** | The newest stable Linux, built from Debian's own kernel configuration plus the VanaKernel changes, packaged as `.deb` |
+| **VanaKernel 2.0 Hydra** | The newest stable Linux, built from Debian's own kernel configuration plus the VanaKernel changes, packaged as `.deb` |
 | **Fallback kernel** | Debian's stock kernel stays installed as a second boot entry |
 | **Boot** | Classic openVana Server splash screen with a scrolling bar, plus the startup sound (if the machine has a sound card) |
 | **.deb** | Native: `sudo apt install ./program.deb` |
@@ -40,9 +40,9 @@ All screenshots are from openVana Server 1.0 running in a virtual machine.
 | **Network** | Ethernet (cable). Wi-Fi is not set up |
 | **Remote access** | OpenSSH |
 
-### VanaKernel Hydra
+### VanaKernel 2.0 Hydra
 
-VanaKernel Hydra follows the same newest stable Linux as VanaKernel (openVana Base),
+VanaKernel 2.0 Hydra follows the same newest stable Linux as VanaKernel 2.0 (openVana Base),
 but it starts from **Debian's tested kernel configuration** for the widest server
 hardware support. On top of that it applies the VanaKernel changes
 (`kernel/hydra.config`):
@@ -65,18 +65,18 @@ hardware support. On top of that it applies the VanaKernel changes
 - **Bounded logs:** logs are kept across reboots and limited to 500 MB.
 - **Disk care:** SMART monitoring (`smartd`), SSD TRIM once a week, and a swap file.
 - **Unique per machine:** every installation creates its own machine ID and SSH host keys.
-- **Fallback kernel:** if VanaKernel Hydra ever fails to boot, pick "Debian GNU/Linux" in the boot menu.
+- **Fallback kernel:** if VanaKernel 2.0 Hydra ever fails to boot, pick "Debian GNU/Linux" in the boot menu.
 
 ## Updates
 
 **December 2026:**
-- **VanaKernel Hydra 7.3** (was 6.12 LTS). The build now always takes the newest stable Linux from kernel.org, so Linux 7.4 is picked up by itself as soon as it is released. Debian's stock kernel stays installed as the fallback boot entry.
+- **VanaKernel 2.0 Hydra** on Linux 7.3.9 (was VanaKernel Hydra on Linux 6.12 LTS). The kernel packages are now named `linux-image-7.3.9-vanakernel2.0-hydra`; on installed servers the old kernel stays in the boot menu. The build now always takes the newest stable Linux from kernel.org, so Linux 7.4 is picked up by itself as soon as it is released. Debian's stock kernel stays installed as the fallback boot entry.
 - All Debian 13 package and security updates up to now (Wine stays Debian's tested version).
 
 ## Install
 
 1. Write the ISO to a USB stick (balenaEtcher, Rufus, `dd`) and boot it.
-   **Turn off Secure Boot:** VanaKernel Hydra is not signed by Microsoft.
+   **Turn off Secure Boot:** VanaKernel 2.0 Hydra is not signed by Microsoft.
 2. The live system logs in automatically. Run:
    ```
    sudo vana-install
@@ -170,7 +170,7 @@ make run        # try it in QEMU
 
 | Folder | What's in it |
 |---|---|
-| `kernel/` | VanaKernel Hydra: `hydra.config` + build script (produces `.deb` packages) |
+| `kernel/` | VanaKernel 2.0 Hydra: `hydra.config` + build script (produces `.deb` packages) |
 | `rootfs/` | Package list, configuration overlay, root filesystem script, installer (`overlay/usr/sbin/vana-install`) |
 | `iso/` | Boot menu + ISO script |
 | `branding/src/` | Generators for the boot screen and the startup sound |

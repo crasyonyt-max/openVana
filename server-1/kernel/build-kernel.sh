@@ -1,7 +1,7 @@
 #!/bin/bash
-# Build VanaKernel Hydra as Debian packages (.deb):
+# Build VanaKernel 2.0 Hydra as Debian packages (.deb):
 # upstream stable Linux + Debian's amd64 config + hydra.config.
-# Output: out/kernel/linux-image-*-vanakernel-hydra_*.deb (+ headers)
+# Output: out/kernel/linux-image-*-vanakernel2.0-hydra_*.deb (+ headers)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$HERE/../out}
@@ -27,7 +27,7 @@ cd "$SRC"
 scripts/kconfig/merge_config.sh -m .config "$HERE/hydra.config"
 make olddefconfig
 # make sure the important choices survived olddefconfig
-for opt in 'CONFIG_LOCALVERSION="-vanakernel-hydra"' '# CONFIG_SMB_SERVER is not set' \
+for opt in 'CONFIG_LOCALVERSION="-vanakernel2.0-hydra"' '# CONFIG_SMB_SERVER is not set' \
            '# CONFIG_STAGING is not set' 'CONFIG_DEBUG_INFO_NONE=y' 'CONFIG_DRM_BOCHS=m'; do
     grep -qx "$opt" .config || { echo "config check failed: $opt"; exit 1; }
 done
@@ -36,6 +36,6 @@ rm -f ../linux-*.deb
 make -j"$(nproc)" bindeb-pkg \
     KDEB_PKGVERSION="$KVER-1" DPKG_FLAGS=-d KBUILD_BUILD_USER=vana KBUILD_BUILD_HOST=openvana
 rm -f "$OUT"/kernel/*.deb
-cp ../linux-image-*-vanakernel-hydra_*.deb ../linux-headers-*-vanakernel-hydra_*.deb "$OUT/kernel/"
+cp ../linux-image-*-vanakernel2.0-hydra_*.deb ../linux-headers-*-vanakernel2.0-hydra_*.deb "$OUT/kernel/"
 make -s kernelrelease > "$OUT/kernel/release"
-echo "VanaKernel Hydra $(cat "$OUT/kernel/release") built:"; ls -la "$OUT/kernel"
+echo "VanaKernel 2.0 Hydra $(cat "$OUT/kernel/release") built:"; ls -la "$OUT/kernel"

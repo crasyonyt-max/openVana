@@ -15,7 +15,7 @@ Licensed under the GNU GPL v3 (see `LICENSE`). The kernel remains GPL v2.
 
 | Part | What it is |
 |---|---|
-| **VanaKernel** | The newest stable Linux with openVana's own config (`kernel/vanakernel.config`): boot drivers built in, Android binder enabled, debugging stripped. |
+| **VanaKernel 2.0** | The newest stable Linux with openVana's own config (`kernel/vanakernel.config`): boot drivers built in, Android binder enabled, debugging stripped. |
 | **vana-shell** | openVana's desktop (`shell/vana-shell.c`, ~400 lines of C, ~30 KB binary): black background, taskbar, clock, start menu with search, *Install APK…*, *Run EXE…*, restart and shut down. |
 | **Chromium** | The browser. Runs natively on Wayland. |
 | **APK support** | Waydroid (Android in a container). Configured as a **tablet** (`ro.build.characteristics=tablet`, 160 dpi, so the smallest width is at least 600dp), so apps use their tablet layouts. Each app opens in its own window. |
@@ -28,7 +28,7 @@ no terminal, no file manager, no office suite.
 ## Updates
 
 **December 2026:**
-- **VanaKernel 7.3** (was 6.12 LTS). The ISO build now always takes the newest stable Linux from kernel.org, so Linux 7.4 is picked up by itself as soon as it is released. The configuration was adapted to Linux 7 (new "lazy" preemption for a responsive desktop, the legacy iptables switch Waydroid needs, and the sound core for Intel SOF laptops).
+- **VanaKernel 2.0** on Linux 7.3.9 (was VanaKernel on Linux 6.12 LTS). The ISO build now always takes the newest stable Linux from kernel.org, so Linux 7.4 is picked up by itself as soon as it is released. The configuration was adapted to Linux 7 (new "lazy" preemption for a responsive desktop, the legacy iptables switch Waydroid needs, and the sound core for Intel SOF laptops).
 - **Alpine Linux 3.25** (was 3.24), with all its package and security updates.
 - **Wine 11.21** (was 11.0), Alpine's newer Wine build with many more fixes for Windows programs and games.
 
@@ -65,7 +65,7 @@ To skip the Android download (about 800 MB) on first boot, put Waydroid's
 ## Layout
 
 ```
-kernel/    VanaKernel config + build script (+ patches/)
+kernel/    VanaKernel 2.0 config + build script (+ patches/)
 shell/     vana-shell: background, taskbar, start menu
 rootfs/    package list, system config overlay, build script
 iso/       initramfs init, GRUB menu, ISO build script

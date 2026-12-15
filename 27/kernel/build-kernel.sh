@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build VanaKernel 27 (newest stable Linux + vanakernel27.config) and install its
+# Build VanaKernel 2.0 for openVana 27 (newest stable Linux + vanakernel27.config) and install its
 # modules into the openVana 27 tree.  Usage: build-kernel.sh OUTDIR [ROOT]
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -12,7 +12,7 @@ cd "linux-$KVER"
 make -s x86_64_defconfig
 scripts/kconfig/merge_config.sh -m .config "$HERE/vanakernel27.config" >/dev/null
 make -s olddefconfig
-for opt in 'CONFIG_LOCALVERSION="-VanaKernel27"' 'CONFIG_NTSYNC=y' 'CONFIG_SND_SOC_SOF_PCI=m' 'CONFIG_SQUASHFS=y'; do
+for opt in 'CONFIG_LOCALVERSION="-VanaKernel2.0"' 'CONFIG_NTSYNC=y' 'CONFIG_SND_SOC_SOF_PCI=m' 'CONFIG_SQUASHFS=y'; do
     grep -qx "$opt" .config || { echo "config check failed: $opt"; exit 1; }
 done
 make -j"$(nproc)" bzImage modules
@@ -22,4 +22,4 @@ if [ -n "$ROOT" ]; then
     make -s INSTALL_MOD_PATH="$ROOT/usr" INSTALL_MOD_STRIP=1 modules_install
     depmod -b "$ROOT/usr" "$(cat "$OUT/release")"
 fi
-echo "VanaKernel 27 $(cat "$OUT/release") built"
+echo "VanaKernel 2.0 $(cat "$OUT/release") built"

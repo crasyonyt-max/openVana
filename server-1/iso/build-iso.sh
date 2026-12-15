@@ -8,11 +8,11 @@ ISO=$OUT/isodir
 NAME=${NAME:-openvana-server-1.0-amd64.iso}
 
 newest() { ls "$ROOT"/boot/$1 2>/dev/null | sort -V | tail -1 || true; }   # empty when none
-hydra=$(newest 'vmlinuz-*-vanakernel-hydra')
+hydra=$(newest 'vmlinuz-*-vanakernel*-hydra')
 debian=$(newest 'vmlinuz-*-amd64')
 [ -n "$debian" ] || { echo "Debian fallback kernel missing"; exit 1; }
 if [ -z "$hydra" ]; then
-    [ "${ALLOW_NO_HYDRA:-0}" = 1 ] || { echo "VanaKernel Hydra missing"; exit 1; }
+    [ "${ALLOW_NO_HYDRA:-0}" = 1 ] || { echo "VanaKernel 2.0 Hydra missing"; exit 1; }
     hydra=$debian
 fi
 

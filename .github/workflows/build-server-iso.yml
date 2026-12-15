@@ -42,21 +42,21 @@ jobs:
           [ -n "$KVER" ] || { echo "could not determine the newest stable kernel"; exit 1; }
           echo "KVER=$KVER" >> "$GITHUB_ENV"
 
-      - name: Restore VanaKernel Hydra
+      - name: Restore VanaKernel 2.0 Hydra
         id: kcache
         uses: actions/cache/restore@v4
         with:
           path: server-1/out/kernel
           key: vanakernel-hydra-${{ env.KVER }}-${{ hashFiles('server-1/kernel/**') }}
 
-      - name: Build VanaKernel Hydra
+      - name: Build VanaKernel 2.0 Hydra
         if: steps.kcache.outputs.cache-hit != 'true'
         run: |
           $RUN ./kernel/build-kernel.sh 2>&1 | tee -a build.log | grep -vE '^\s+(CC|LD|AR|AS|GEN|HOSTCC|CHK|UPD|OBJCOPY|MKCAP|SIGN|ZSTD|STRIP|INSTALL|BTF|SYNC|POLICY|CERT|EXTRACT|DESCEND|VDSO|SYSHDR|SYSTBL|WRAP|COPY|HDRINST|HYPERCALLS|LDS|RELOCS|SORTTAB|MODPOST|CC \[M\]|LD \[M\]) '
           sudo rm -rf out/linux-*/   # source tree no longer needed, frees disk space
 
       # saved right away, so a failure in a later step doesn't lose the long kernel build
-      - name: Save VanaKernel Hydra
+      - name: Save VanaKernel 2.0 Hydra
         if: steps.kcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
@@ -83,7 +83,7 @@ jobs:
           gh release create server-1 "$ISO" "$ISO.sha256" out/kernel/*.deb \
             --latest=false \
             --title "openVana Server 1.0" \
-            --notes "openVana Server 1.0: Debian 13 based server OS with VanaKernel Hydra $(cat out/kernel/release). Bootable ISO (BIOS + UEFI, live system + installer). The .deb files are the VanaKernel Hydra kernel and headers. Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
+            --notes "openVana Server 1.0: Debian 13 based server OS with VanaKernel 2.0 Hydra $(cat out/kernel/release). Bootable ISO (BIOS + UEFI, live system + installer). The .deb files are the VanaKernel 2.0 Hydra kernel and headers. Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
 
       - name: Report failure
         if: failure()

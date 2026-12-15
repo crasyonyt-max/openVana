@@ -34,7 +34,7 @@ jobs:
         run: docker build -t openvana-build -f Containerfile . 2>&1 | tee -a build.log
 
       # The newest stable Linux is part of the cache key: every new kernel release
-      # automatically triggers a fresh VanaKernel build.
+      # automatically triggers a fresh VanaKernel 2.0 build.
       - name: Find newest stable Linux
         run: |
           KVER=$(curl -fsSL https://www.kernel.org/releases.json | tr -d ' \n' | grep -o '"moniker":"stable","version":"[0-9.]*"' | grep -o '[0-9][0-9.]*' | sort -V | tail -1)
@@ -79,7 +79,7 @@ jobs:
           gh release delete base-1 --yes --cleanup-tag 2>&1 | tee -a build.log || true
           gh release create base-1 "$ISO" "$ISO.sha256" \
             --title "openVana Base 1" \
-            --notes "Bootable openVana Base 1 ISO (x86_64, BIOS + UEFI). Write it to a USB stick (e.g. with balenaEtcher or Rufus) and boot. Update: Alpine 3.25 base with all security updates, Wine ${WINE:-11}, VanaKernel $(cat out/kernel/release). Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
+            --notes "Bootable openVana Base 1 ISO (x86_64, BIOS + UEFI). Write it to a USB stick (e.g. with balenaEtcher or Rufus) and boot. Update: Alpine 3.25 base with all security updates, Wine ${WINE:-11}, VanaKernel 2.0 $(cat out/kernel/release). Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
 
       - name: Report failure
         if: failure()
