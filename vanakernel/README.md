@@ -1,13 +1,14 @@
 # VanaKernel 2.1
 
-VanaKernel is the kernel of every openVana edition. It is not written from scratch: it is
-**Linux 7.3** with openVana's own subsystem, patches, defaults and boot logo on top.
-Each edition builds it with its own profile:
+VanaKernel is openVana's own kernel. It is not written from scratch: it is **Linux 7.3** with
+openVana's own subsystem, patches, defaults and boot logo on top. For now only **openVana 27**
+uses VanaKernel 2.1; Base 1 and Server 1.0 stay on VanaKernel 2.0 (Linux 7.3.9). The profiles
+for all editions are ready:
 
 | Edition | Name | Profile | `uname -r` |
 |---|---|---|---|
-| openVana Base 1 | VanaKernel 2.1 | desktop | `7.3.x-VanaKernel2.1` |
-| openVana Server 1.0 | VanaKernel 2.1 Hydra | server | `7.3.x-vanakernel2.1-hydra` |
+| openVana Base 1 (later) | VanaKernel 2.1 | desktop | `7.3.x-VanaKernel2.1` |
+| openVana Server 1.0 (later) | VanaKernel 2.1 Hydra | server | `7.3.x-vanakernel2.1-hydra` |
 | openVana 27 | VanaKernel 2.1 | gaming | `7.3.x-VanaKernel2.1` |
 
 ## What makes it VanaKernel
@@ -57,8 +58,8 @@ console and on the panic screen. `logo/make-logo.py` draws it.
 | `vanakernel.config` | Settings every edition shares |
 | `logo/make-logo.py` | Draws the boot and panic logos |
 
-The editions' build scripts (`base-1/kernel`, `server-1/kernel`, `27/kernel`) call `kver.sh` and
-`apply.sh`, then add their own configuration fragment. New 7.3.x releases are used automatically.
+openVana 27's build script (`27/kernel`) calls `kver.sh` and
+`apply.sh`, then adds its own configuration fragment (`vanakernel27.config`). New 7.3.x releases are used automatically.
 A new Linux series (7.4) needs the patches checked first: `apply.sh` stops the build with a clear
 message if one no longer applies.
 
