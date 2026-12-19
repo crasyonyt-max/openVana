@@ -2,7 +2,7 @@
 
 A complete everyday desktop operating system, built entirely from source:
 its own package manager **vpm**, its own kernel
-**VanaKernel 2.0**, and a desktop written from scratch in a synthwave design.
+**VanaKernel 2.1**, and a desktop written from scratch in a synthwave design.
 
 > **Status: all 6 stages done, in development.** The base system, graphics, sound, the desktop
 > (window manager, taskbar, start menu, quick settings, notifications, lock screen, boot animation)
@@ -16,7 +16,7 @@ its own package manager **vpm**, its own kernel
 | Area | openVana 27 |
 |---|---|
 | **Base** | Linux From Scratch 13.1 (systemd), everything compiled from source |
-| **Kernel** | VanaKernel 2.0: the newest stable Linux (7.3, 7.4 once released) with NTSync (Wine games), Intel SOF audio, Wi-Fi, live boot |
+| **Kernel** | [VanaKernel 2.1](../vanakernel/) (gaming profile): Linux 7.3 with openVana's own subsystem, defaults and boot logo, plus NTSync (Wine games), Intel SOF audio, Wi-Fi, live boot |
 | **Packages** | `vpm`: openVana's own package manager, packages built on GitHub |
 | **Desktop** | Built from scratch: window manager (wlroots), taskbar with the striped "27" start button, start menu, quick settings, notifications, lock screen, settings |
 | **Design** | Synthwave: neon pink `#FF2BD6`, cyan `#3FD7FF`, violet `#8A3BFF`, night blue `#0B0420`; angular, slanted shapes |
@@ -26,7 +26,7 @@ its own package manager **vpm**, its own kernel
 
 ## Roadmap
 
-1. **Base:** LFS, VanaKernel 2.0, `vpm`, bootable live ISO (text mode). *Done.*
+1. **Base:** LFS, VanaKernel, `vpm`, bootable live ISO (text mode). *Done.*
 2. **Graphics and sound:** Mesa, Wayland, PipeWire. *Done (3D and sound tested in a VM).*
 3. **Desktop stage 1:** window manager, taskbar, start menu, wallpaper. *Done.*
 4. **Desktop stage 2:** quick settings, notifications, lock and login screen, boot animation. *Done.*
@@ -116,7 +116,7 @@ xmllint --xinclude --noent --nonet --dropdtd --output book.xml index.xml   # nee
 - **`lfs/run.sh`:** downloads and verifies the sources, then runs the steps exactly as the book describes: as the user `lfs` for the cross toolchain, then inside the chroot. Finished steps are recorded, so a build can resume.
 
 ```sh
-sudo ./build.sh all      # LFS base -> openVana setup -> VanaKernel 2.0 -> out/openvana-27-x86_64.iso
+sudo ./build.sh all      # LFS base -> openVana setup -> VanaKernel 2.1 -> out/openvana-27-x86_64.iso
 ```
 
 You need a Linux host with the [LFS host requirements](https://www.linuxfromscratch.org/lfs/view/stable-systemd/chapter02/hostreqs.html),

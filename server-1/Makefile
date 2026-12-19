@@ -3,7 +3,7 @@ ENGINE ?= $(shell command -v podman 2>/dev/null || echo docker)
 IMAGE  ?= openvana-server-build
 
 iso: builder
-	$(ENGINE) run --rm --privileged -v "$(CURDIR)":/src $(IMAGE) ./build.sh
+	$(ENGINE) run --rm --privileged -v "$(CURDIR)":/src -v "$(CURDIR)/../vanakernel":/vanakernel $(IMAGE) ./build.sh
 
 builder:
 	$(ENGINE) build -t $(IMAGE) -f Containerfile .

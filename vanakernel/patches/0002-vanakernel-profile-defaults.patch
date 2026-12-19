@@ -1,0 +1,50 @@
+VanaKernel: profile defaults for vm.swappiness, vm.max_map_count and x86 split-lock handling
+
+diff --git a/arch/x86/kernel/cpu/bus_lock.c b/arch/x86/kernel/cpu/bus_lock.c
+index 177f964d4..02891e2e1 100644
+--- a/arch/x86/kernel/cpu/bus_lock.c
++++ b/arch/x86/kernel/cpu/bus_lock.c
+@@ -47,7 +47,9 @@ static const struct {
+ 
+ static struct ratelimit_state bld_ratelimit;
+ 
+-static unsigned int sysctl_sld_mitigate = 1;
++/* VanaKernel gaming profile: no 10 ms split-lock pauses (game stutter) */
++static unsigned int sysctl_sld_mitigate = !IS_ENABLED(CONFIG_VANAKERNEL) ||
++					  IS_ENABLED(CONFIG_VANAKERNEL_SPLIT_LOCK_MITIGATE);
+ static DEFINE_SEMAPHORE(buslock_sem, 1);
+ 
+ #ifdef CONFIG_SYSCTL
+diff --git a/mm/util.c b/mm/util.c
+index fb4793b57..f7d21b9ab 100644
+--- a/mm/util.c
++++ b/mm/util.c
+@@ -794,7 +794,12 @@ EXPORT_SYMBOL(folio_mc_copy);
+ int sysctl_overcommit_memory __read_mostly = OVERCOMMIT_GUESS;
+ static int sysctl_overcommit_ratio __read_mostly = 50;
+ static unsigned long sysctl_overcommit_kbytes __read_mostly;
++#ifdef CONFIG_VANAKERNEL
++/* VanaKernel: Wine/Proton games and Android apps need many more mappings */
++int sysctl_max_map_count __read_mostly = CONFIG_VANAKERNEL_MAX_MAP_COUNT;
++#else
+ int sysctl_max_map_count __read_mostly = DEFAULT_MAX_MAP_COUNT;
++#endif
+ unsigned long sysctl_user_reserve_kbytes __read_mostly = 1UL << 17; /* 128MB */
+ unsigned long sysctl_admin_reserve_kbytes __read_mostly = 1UL << 13; /* 8MB */
+ 
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 3a770e87b..d41dfd26a 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -198,7 +198,11 @@ struct scan_control {
+ /*
+  * From 0 .. MAX_SWAPPINESS.  Higher means more swappy.
+  */
++#ifdef CONFIG_VANAKERNEL
++int vm_swappiness = CONFIG_VANAKERNEL_SWAPPINESS;	/* VanaKernel profile default */
++#else
+ int vm_swappiness = 60;
++#endif
+ 
+ static int sc_swappiness(struct scan_control *sc, struct mem_cgroup *memcg)
+ {

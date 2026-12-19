@@ -1,5 +1,5 @@
 #!/bin/bash
-# Pack the openVana 27 tree, VanaKernel 2.0 and the initramfs into a hybrid BIOS/UEFI ISO.
+# Pack the openVana 27 tree, VanaKernel 2.1 and the initramfs into a hybrid BIOS/UEFI ISO.
 # Usage: build-iso.sh ROOT KERNEL_DIR OUT.iso
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)

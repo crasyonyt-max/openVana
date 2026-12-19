@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["27/**", "!27/docs/**", "!27/README.md", ".github/workflows/build-27.yml"]
+    paths: ["27/**", "vanakernel/**", "!27/docs/**", "!27/README.md", ".github/workflows/build-27.yml"]
 
 permissions:
   contents: write
@@ -96,7 +96,7 @@ jobs:
       - name: Check packages
         run: '[ -z "${PKG_FAILED:-}" ] || { echo "a package failed to build"; exit 1; }'
 
-      - name: VanaKernel 2.0
+      - name: VanaKernel
         run: sudo LFS=$LFS OUT=/mnt/out ./27/build.sh kernel
 
       - name: Publish vpm package source

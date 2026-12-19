@@ -12,7 +12,7 @@ hydra=$(newest 'vmlinuz-*-vanakernel*-hydra')
 debian=$(newest 'vmlinuz-*-amd64')
 [ -n "$debian" ] || { echo "Debian fallback kernel missing"; exit 1; }
 if [ -z "$hydra" ]; then
-    [ "${ALLOW_NO_HYDRA:-0}" = 1 ] || { echo "VanaKernel 2.0 Hydra missing"; exit 1; }
+    [ "${ALLOW_NO_HYDRA:-0}" = 1 ] || { echo "VanaKernel 2.1 Hydra missing"; exit 1; }
     hydra=$debian
 fi
 

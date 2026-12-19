@@ -1,6 +1,10 @@
---- a/tools/objtool/signal.c	2026-12-14 21:42:22.856340333 +0000
-+++ b/tools/objtool/signal.c	2026-12-14 21:42:22.860273533 +0000
-@@ -97,6 +97,10 @@
+VanaKernel: objtool: fixed 64 KiB signal stack (musl's SIGSTKSZ is too small on AVX-512 CPUs)
+
+diff --git a/tools/objtool/signal.c b/tools/objtool/signal.c
+index af5c65c0f..55d787b17 100644
+--- a/tools/objtool/signal.c
++++ b/tools/objtool/signal.c
+@@ -97,6 +97,10 @@ static int read_stack_limit(void)
  	return ret;
  }
  
@@ -11,7 +15,7 @@
  int init_signal_handler(void)
  {
  	int signals[] = {SIGSEGV, SIGBUS, SIGILL, SIGABRT};
-@@ -106,12 +110,12 @@
+@@ -106,12 +110,12 @@ int init_signal_handler(void)
  	if (read_stack_limit())
  		return -1;
  
