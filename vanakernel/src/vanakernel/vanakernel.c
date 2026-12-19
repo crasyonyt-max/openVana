@@ -90,14 +90,18 @@ VK_ATTR(version, "%s", CONFIG_VANAKERNEL_VERSION);
 VK_ATTR(edition, "%s", CONFIG_VANAKERNEL_EDITION);
 VK_ATTR(profile, "%s", CONFIG_VANAKERNEL_PROFILE);
 
-static ssize_t linux_show(struct kobject *k, struct kobj_attribute *a, char *buf)
+static ssize_t vk_linux_show(struct kobject *k, struct kobj_attribute *a, char *buf)
 {
 	char lv[32];
 
 	vk_linux_version(lv, sizeof(lv));
 	return sysfs_emit(buf, "%s\n", lv);
 }
-static struct kobj_attribute linux_attr = __ATTR_RO(linux);
+/* spelled out: "linux" is a predefined macro (= 1) in GNU C, so __ATTR_RO(linux) cannot work */
+static struct kobj_attribute linux_attr = {
+	.attr = { .name = "linux", .mode = 0444 },
+	.show = vk_linux_show,
+};
 
 static ssize_t features_show(struct kobject *k, struct kobj_attribute *a, char *buf)
 {
