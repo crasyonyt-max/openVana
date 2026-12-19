@@ -1,7 +1,7 @@
 # openVana 27
 
 A complete everyday desktop operating system, built entirely from source:
-**Linux From Scratch** as the base, its own package manager **vpm**, its own kernel
+its own package manager **vpm**, its own kernel
 **VanaKernel 2.0**, and a desktop written from scratch in a synthwave design.
 
 > **Status: all 6 stages done, in development.** The base system, graphics, sound, the desktop
