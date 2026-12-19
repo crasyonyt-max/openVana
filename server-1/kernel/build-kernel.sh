@@ -1,13 +1,12 @@
 #!/bin/bash
-# Build VanaKernel 2.1 Hydra (Server edition) as Debian packages (.deb):
-# Linux + the VanaKernel patches (../../vanakernel) + Debian's amd64 config + hydra.config.
-# Output: out/kernel/linux-image-*-vanakernel2.1-hydra_*.deb (+ headers)
+# Build VanaKernel 2.0 Hydra as Debian packages (.deb):
+# upstream stable Linux + Debian's amd64 config + hydra.config.
+# Output: out/kernel/linux-image-*-vanakernel2.0-hydra_*.deb (+ headers)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$HERE/../out}
-# newest release of the Linux series VanaKernel is based on (override with KVER=x.y.z)
-VK=${VANAKERNEL_DIR:-$HERE/../../vanakernel}; [ -d "$VK" ] || VK=/vanakernel   # the VanaKernel tree (patches, files)
-KVER=${KVER:-$("$VK/kver.sh")}
+# VanaKernel 2.0 is Linux 7.3.9 (VanaKernel 2.1 is only in openVana 27 for now; override with KVER=x.y.z)
+KVER=${KVER:-7.3.9}
 [ -n "$KVER" ] || { echo "could not determine kernel version"; exit 1; }
 SRC=$OUT/linux-$KVER
 mkdir -p "$OUT/kernel"
@@ -24,20 +23,19 @@ cp "$work"/boot/config-* "$SRC/.config"
 echo "Debian config: $(basename "$work"/boot/config-*)"
 rm -rf "$work"
 
-"$VK/apply.sh" "$SRC"
 cd "$SRC"
-scripts/kconfig/merge_config.sh -m .config "$HERE/hydra.config" "$VK/vanakernel.config"
+scripts/kconfig/merge_config.sh -m .config "$HERE/hydra.config"
 make olddefconfig
 # make sure the important choices survived olddefconfig
-for opt in 'CONFIG_LOCALVERSION="-vanakernel2.1-hydra"' 'CONFIG_VANAKERNEL=y' 'CONFIG_VANAKERNEL_EDITION="Hydra"' 'CONFIG_VANAKERNEL_PROFILE_SERVER=y' '# CONFIG_SMB_SERVER is not set' \
+for opt in 'CONFIG_LOCALVERSION="-vanakernel2.0-hydra"' '# CONFIG_SMB_SERVER is not set' \
            '# CONFIG_STAGING is not set' 'CONFIG_DEBUG_INFO_NONE=y' 'CONFIG_DRM_BOCHS=m'; do
     grep -qx "$opt" .config || { echo "config check failed: $opt"; exit 1; }
 done
 
 rm -f ../linux-*.deb
 make -j"$(nproc)" bindeb-pkg \
-    KDEB_PKGVERSION="$KVER-1" DPKG_FLAGS=-d KBUILD_BUILD_USER=vanakernel KBUILD_BUILD_HOST=openvana
+    KDEB_PKGVERSION="$KVER-1" DPKG_FLAGS=-d KBUILD_BUILD_USER=vana KBUILD_BUILD_HOST=openvana
 rm -f "$OUT"/kernel/*.deb
-cp ../linux-image-*-vanakernel2.1-hydra_*.deb ../linux-headers-*-vanakernel2.1-hydra_*.deb "$OUT/kernel/"
+cp ../linux-image-*-vanakernel2.0-hydra_*.deb ../linux-headers-*-vanakernel2.0-hydra_*.deb "$OUT/kernel/"
 make -s kernelrelease > "$OUT/kernel/release"
-echo "VanaKernel 2.1 Hydra $(cat "$OUT/kernel/release") built:"; ls -la "$OUT/kernel"
+echo "VanaKernel 2.0 Hydra $(cat "$OUT/kernel/release") built:"; ls -la "$OUT/kernel"

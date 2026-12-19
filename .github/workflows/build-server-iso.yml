@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["server-1/**", "vanakernel/**", "!server-1/docs/**", "!server-1/README.md", ".github/workflows/build-server-iso.yml"]
+    paths: ["server-1/**", "!server-1/docs/**", "!server-1/README.md", ".github/workflows/build-server-iso.yml"]
 
 permissions:
   contents: write
@@ -22,7 +22,7 @@ jobs:
         shell: bash
         working-directory: "server-1"
     env:
-      RUN: docker run --rm --privileged -e KVER -v ${{ github.workspace }}/server-1:/src -v ${{ github.workspace }}/vanakernel:/vanakernel openvana-server-build
+      RUN: docker run --rm --privileged -e KVER -v ${{ github.workspace }}/server-1:/src openvana-server-build
     steps:
       - name: Free disk space
         working-directory: /
@@ -36,32 +36,31 @@ jobs:
       - name: Build environment
         run: docker build -t openvana-server-build -f Containerfile . 2>&1 | tee -a build.log
 
-      - name: Find the Linux release for VanaKernel
+      - name: Linux release of VanaKernel 2.0
         run: |
-          KVER=$(../vanakernel/kver.sh)
-          [ -n "$KVER" ] || { echo "could not determine the Linux release"; exit 1; }
+          KVER=7.3.9   # VanaKernel 2.0 = Linux 7.3.9 (VanaKernel 2.1 is only in openVana 27 for now)
           echo "KVER=$KVER" >> "$GITHUB_ENV"
 
-      - name: Restore VanaKernel Hydra
+      - name: Restore VanaKernel 2.0 Hydra
         id: kcache
         uses: actions/cache/restore@v4
         with:
           path: server-1/out/kernel
-          key: vanakernel-hydra-${{ env.KVER }}-${{ hashFiles('server-1/kernel/**', 'vanakernel/**') }}
+          key: vanakernel-hydra-${{ env.KVER }}-${{ hashFiles('server-1/kernel/**') }}
 
-      - name: Build VanaKernel Hydra
+      - name: Build VanaKernel 2.0 Hydra
         if: steps.kcache.outputs.cache-hit != 'true'
         run: |
           $RUN ./kernel/build-kernel.sh 2>&1 | tee -a build.log | grep -vE '^\s+(CC|LD|AR|AS|GEN|HOSTCC|CHK|UPD|OBJCOPY|MKCAP|SIGN|ZSTD|STRIP|INSTALL|BTF|SYNC|POLICY|CERT|EXTRACT|DESCEND|VDSO|SYSHDR|SYSTBL|WRAP|COPY|HDRINST|HYPERCALLS|LDS|RELOCS|SORTTAB|MODPOST|CC \[M\]|LD \[M\]) '
           sudo rm -rf out/linux-*/   # source tree no longer needed, frees disk space
 
       # saved right away, so a failure in a later step doesn't lose the long kernel build
-      - name: Save VanaKernel Hydra
+      - name: Save VanaKernel 2.0 Hydra
         if: steps.kcache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: server-1/out/kernel
-          key: vanakernel-hydra-${{ env.KVER }}-${{ hashFiles('server-1/kernel/**', 'vanakernel/**') }}
+          key: vanakernel-hydra-${{ env.KVER }}-${{ hashFiles('server-1/kernel/**') }}
 
       - name: Build root filesystem
         run: $RUN ./rootfs/build-rootfs.sh 2>&1 | tee -a build.log
@@ -83,7 +82,7 @@ jobs:
           gh release create server-1 "$ISO" "$ISO.sha256" out/kernel/*.deb \
             --latest=false \
             --title "openVana Server 1.0" \
-            --notes "openVana Server 1.0: Debian 13 based server OS with VanaKernel $(cat ../vanakernel/VERSION) Hydra (Linux $(cut -d- -f1 out/kernel/release)). Bootable ISO (BIOS + UEFI, live system + installer). The .deb files are the VanaKernel Hydra kernel and headers. Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
+            --notes "openVana Server 1.0: Debian 13 based server OS with VanaKernel 2.0 Hydra (Linux $(cut -d- -f1 out/kernel/release)). Bootable ISO (BIOS + UEFI, live system + installer). The .deb files are the VanaKernel 2.0 Hydra kernel and headers. Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
 
       - name: Report failure
         if: failure()

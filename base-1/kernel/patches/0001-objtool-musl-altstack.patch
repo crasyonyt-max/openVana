@@ -1,0 +1,28 @@
+--- a/tools/objtool/signal.c	2026-12-14 21:42:22.856340333 +0000
++++ b/tools/objtool/signal.c	2026-12-14 21:42:22.860273533 +0000
+@@ -97,6 +97,10 @@
+ 	return ret;
+ }
+ 
++/* musl's SIGSTKSZ (8 KiB) is smaller than the minimum on CPUs with large
++ * AVX-512 state, so sigaltstack() fails with ENOMEM: use a fixed 64 KiB. */
++#define OBJTOOL_ALTSTACK (64 * 1024)
++
+ int init_signal_handler(void)
+ {
+ 	int signals[] = {SIGSEGV, SIGBUS, SIGILL, SIGABRT};
+@@ -106,12 +110,12 @@
+ 	if (read_stack_limit())
+ 		return -1;
+ 
+-	ss.ss_sp = malloc(SIGSTKSZ);
++	ss.ss_sp = malloc(OBJTOOL_ALTSTACK);
+ 	if (!ss.ss_sp) {
+ 		ERROR_GLIBC("malloc");
+ 		return -1;
+ 	}
+-	ss.ss_size = SIGSTKSZ;
++	ss.ss_size = OBJTOOL_ALTSTACK;
+ 	ss.ss_flags = 0;
+ 
+ 	if (sigaltstack(&ss, NULL) == -1) {

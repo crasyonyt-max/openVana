@@ -1,12 +1,11 @@
 #!/bin/sh
-# Build VanaKernel 2.1 (Base edition): Linux + the VanaKernel patches (../../vanakernel) + vanakernel.config.
+# Build VanaKernel 2.0: upstream stable Linux + the openVana configuration fragment.
 # Output: out/kernel/bzImage and out/kernel/modules/lib/modules/<ver>/
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${OUT:-$HERE/../out}
-# Default: the newest release of the Linux series VanaKernel is based on (override with KVER=x.y.z)
-VK=${VANAKERNEL_DIR:-$HERE/../../vanakernel}; [ -d "$VK" ] || VK=/vanakernel   # the VanaKernel tree (patches, files)
-KVER=${KVER:-$("$VK/kver.sh")}
+# VanaKernel 2.0 is Linux 7.3.9 (VanaKernel 2.1 is only in openVana 27 for now; override with KVER=x.y.z)
+KVER=${KVER:-7.3.9}
 [ -n "$KVER" ] || { echo "could not determine kernel version"; exit 1; }
 SRC=$OUT/linux-$KVER
 
@@ -17,18 +16,20 @@ if [ ! -d "$SRC" ]; then
 fi
 
 cd "$SRC"
-"$VK/apply.sh" "$SRC"
+# Apply VanaKernel 2.0 branding patches, if any (idempotent via a stamp file).
+for p in "$HERE"/patches/*.patch; do
+    [ -e "$p" ] || continue
+    stamp=".vana-$(basename "$p").applied"
+    [ -e "$stamp" ] || { patch -p1 < "$p"; touch "$stamp"; }
+done
 
 make x86_64_defconfig
-scripts/kconfig/merge_config.sh -m .config "$HERE/vanakernel.config" "$VK/vanakernel.config"
+scripts/kconfig/merge_config.sh -m .config "$HERE/vanakernel.config"
 make olddefconfig
-for opt in 'CONFIG_VANAKERNEL=y' 'CONFIG_VANAKERNEL_EDITION="Base"' 'CONFIG_VANAKERNEL_PROFILE_DESKTOP=y' 'CONFIG_LOCALVERSION="-VanaKernel2.1"'; do
-    grep -qx "$opt" .config || { echo "config check failed: $opt"; exit 1; }
-done
-make -j"$(nproc)" KBUILD_BUILD_USER=vanakernel KBUILD_BUILD_HOST=openvana bzImage modules
+make -j"$(nproc)" bzImage modules
 
 cp arch/x86/boot/bzImage "$OUT/kernel/bzImage"
 rm -rf "$OUT/kernel/modules"
 make INSTALL_MOD_PATH="$OUT/kernel/modules" INSTALL_MOD_STRIP=1 modules_install
 make -s kernelrelease > "$OUT/kernel/release"
-echo "VanaKernel 2.1 $(cat "$OUT/kernel/release") built."
+echo "VanaKernel 2.0 $(cat "$OUT/kernel/release") built."
