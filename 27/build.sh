@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build openVana 27 (stage 1: LFS base + VanaKernel 2.1 + vpm, bootable live ISO).
+# Build openVana 27 (stage 1: LFS base + VanaKernel 2.2 + vpm, bootable live ISO).
 #   build.sh lfs | system | kernel | iso | all       (run as root; LFS=/mnt/lfs by default)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)

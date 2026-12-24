@@ -2,13 +2,13 @@
 
 VanaKernel 2.2 is openVana's kernel built on **Linux 7.4**, the newest Linux. It is not written
 from scratch: it is Linux with openVana's own subsystem, patches, tuning profiles and boot logo
-on top. It is made for **openVana 27** (27 still builds 2.1 until it moves over):
+on top. It is the kernel of **openVana 27**:
 
 | Edition | Name | Default profile | `uname -r` |
 |---|---|---|---|
 | openVana 27 | VanaKernel 2.2 | gaming | `7.4.x-VanaKernel2.2` |
 
-openVana Base 1 and Server 1.0 get [VanaKernel 2.1](../2.1/) on Linux 7.3, the long-term Linux.
+openVana Base 1 and Server 1.0 run [VanaKernel 2.1](../2.1/) on Linux 7.3, the long-term Linux.
 
 ## New in 2.2
 

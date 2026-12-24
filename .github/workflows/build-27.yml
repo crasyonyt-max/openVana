@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["27/**", "vanakernel/2.1/**", "!27/docs/**", "!27/README.md", ".github/workflows/build-27.yml"]
+    paths: ["27/**", "vanakernel/2.2/**", "!27/docs/**", "!27/README.md", ".github/workflows/build-27.yml"]
 
 permissions:
   contents: write
