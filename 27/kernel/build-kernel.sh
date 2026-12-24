@@ -4,7 +4,7 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$1; ROOT=${2:-}
-VK=${VANAKERNEL_DIR:-$HERE/../../vanakernel}; [ -d "$VK" ] || VK=/vanakernel   # the VanaKernel tree (patches, files)
+VK=${VANAKERNEL_DIR:-$HERE/../../vanakernel/2.1}; [ -d "$VK" ] || VK=/vanakernel   # the VanaKernel 2.1 tree (patches, files)
 KVER=${KVER:-$("$VK/kver.sh")}
 [ -n "$KVER" ] || { echo "could not determine kernel version"; exit 1; }
 mkdir -p "$OUT"; cd "$OUT"

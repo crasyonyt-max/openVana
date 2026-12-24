@@ -1,0 +1,22 @@
+VanaKernel: VanaKernel boot and panic logo instead of Tux
+
+diff --git a/drivers/video/logo/Kconfig b/drivers/video/logo/Kconfig
+index cda15b958..66d7ea4ae 100644
+--- a/drivers/video/logo/Kconfig
++++ b/drivers/video/logo/Kconfig
+@@ -24,6 +24,7 @@ config LOGO_LINUX_MONO
+ config LOGO_LINUX_MONO_FILE
+ 	string "Monochrome logo .pbm file"
+ 	depends on LOGO_LINUX_MONO
++	default "drivers/video/logo/logo_vanakernel_mono.pbm" if VANAKERNEL_LOGO
+ 	default "drivers/video/logo/logo_superh_mono.pbm" if SUPERH
+ 	default "drivers/video/logo/logo_linux_mono.pbm"
+ 	help
+@@ -61,6 +62,7 @@ config LOGO_LINUX_CLUT224
+ config LOGO_LINUX_CLUT224_FILE
+ 	string "224-color logo .ppm file"
+ 	depends on LOGO_LINUX_CLUT224
++	default "drivers/video/logo/logo_vanakernel_clut224.ppm" if VANAKERNEL_LOGO
+ 	default "drivers/video/logo/logo_dec_clut224.ppm" if MACH_DECSTATION || ALPHA
+ 	default "drivers/video/logo/logo_parisc_clut224.ppm" if PARISC
+ 	default "drivers/video/logo/logo_sgi_clut224.ppm" if SGI_IP22 || SGI_IP27 || SGI_IP32

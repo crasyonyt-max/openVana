@@ -1,0 +1,23 @@
+VanaKernel: build the vanakernel/ subsystem (Kconfig menu, /proc/vanakernel, /sys/kernel/vanakernel)
+
+diff --git a/Kbuild b/Kbuild
+index a6a0192de..90cbe7c78 100644
+--- a/Kbuild
++++ b/Kbuild
+@@ -113,5 +113,6 @@ obj-y			+= sound/
+ obj-$(CONFIG_SAMPLES)	+= samples/
+ obj-$(CONFIG_NET)	+= net/
+ obj-y			+= virt/
++obj-$(CONFIG_VANAKERNEL)	+= vanakernel/
+ obj-y			+= $(ARCH_DRIVERS)
+ obj-$(CONFIG_DRM_HEADER_TEST)	+= include/
+diff --git a/Kconfig b/Kconfig
+index 307e58114..79ac60e93 100644
+--- a/Kconfig
++++ b/Kconfig
+@@ -32,3 +32,5 @@ source "lib/Kconfig.debug"
+ source "Documentation/Kconfig"
+ 
+ source "io_uring/Kconfig"
++
++source "vanakernel/Kconfig"

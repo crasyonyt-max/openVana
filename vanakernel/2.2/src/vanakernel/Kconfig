@@ -1,0 +1,85 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# VanaKernel — openVana's kernel, built on Linux
+#
+
+menuconfig VANAKERNEL
+	bool "VanaKernel (openVana)"
+	default y
+	help
+	  VanaKernel is the openVana kernel: Linux with openVana's own
+	  identity (/proc/vanakernel, /sys/kernel/vanakernel, boot logo)
+	  and defaults tuned per openVana edition.
+
+if VANAKERNEL
+
+config VANAKERNEL_VERSION
+	string
+	default "2.2"
+
+config VANAKERNEL_EDITION
+	string "Edition name"
+	default "Base"
+	help
+	  The openVana edition this kernel is built for, e.g. "Base",
+	  "Hydra" (openVana Server) or "27". Shown in /proc/vanakernel.
+
+choice
+	prompt "Default tuning profile"
+	default VANAKERNEL_PROFILE_DESKTOP
+
+config VANAKERNEL_PROFILE_DESKTOP
+	bool "Desktop"
+	help
+	  Keeps the desktop responsive under memory pressure (less eager
+	  swapping) and allows the large numbers of memory mappings that
+	  Wine and Android apps use.
+
+config VANAKERNEL_PROFILE_GAMING
+	bool "Gaming"
+	help
+	  Desktop profile, plus no split-lock slowdown: some Windows games
+	  (in Wine) use split locks, and the default mitigation pauses them
+	  for 10 ms each time, which shows up as stutter.
+
+config VANAKERNEL_PROFILE_SERVER
+	bool "Server"
+	help
+	  Upstream Linux defaults, which are the well-tested choice for
+	  servers.
+
+endchoice
+
+config VANAKERNEL_PROFILE
+	string
+	default "desktop" if VANAKERNEL_PROFILE_DESKTOP
+	default "gaming" if VANAKERNEL_PROFILE_GAMING
+	default "server"
+
+# The values below follow the default profile (no prompt, so a saved .config cannot pin them).
+# The profile can be switched at boot (vanakernel.profile=desktop|gaming|server) and at
+# runtime (echo gaming > /sys/kernel/vanakernel/profile); single values with sysctl.
+
+config VANAKERNEL_SWAPPINESS
+	int
+	default 30 if VANAKERNEL_PROFILE_DESKTOP || VANAKERNEL_PROFILE_GAMING
+	default 60
+
+config VANAKERNEL_MAX_MAP_COUNT
+	int
+	default 1048576 if VANAKERNEL_PROFILE_DESKTOP || VANAKERNEL_PROFILE_GAMING
+	default 65530
+
+config VANAKERNEL_SPLIT_LOCK_MITIGATE
+	bool
+	default n if VANAKERNEL_PROFILE_GAMING
+	default y
+
+config VANAKERNEL_LOGO
+	bool "VanaKernel boot logo"
+	default y
+	help
+	  Use the VanaKernel logo instead of Tux on the framebuffer console
+	  and the DRM panic screen.
+
+endif
