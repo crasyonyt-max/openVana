@@ -6,8 +6,8 @@ logo on top. Each version is built on one Linux series and follows its security 
 
 | Version | Based on | Used now by | Next | Folder |
 |---|---|---|---|---|
-| **VanaKernel 2.2** | Linux 7.4 (newest Linux) | — | openVana 27 | [`2.2/`](2.2/) |
-| **VanaKernel 2.1** | Linux 7.3 (long-term Linux, until October 2028) | openVana 27 | openVana Base 1, openVana Server 1.0 (Hydra) | [`2.1/`](2.1/) |
+| **VanaKernel 2.2** | Linux 7.4 (newest Linux) | openVana 27 | — | [`2.2/`](2.2/) |
+| **VanaKernel 2.1** | Linux 7.3 (long-term Linux, until October 2028) | — | openVana Base 1, openVana Server 1.0 (Hydra) | [`2.1/`](2.1/) |
 | VanaKernel 2.0 | Linux 7.3.9 (without its own subsystem) | openVana Base 1, openVana Server 1.0 (Hydra) | — | — |
 
 Older: VanaKernel on Linux 6.12 LTS.

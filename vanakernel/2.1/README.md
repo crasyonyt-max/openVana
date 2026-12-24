@@ -8,10 +8,9 @@ patches, defaults and boot logo on top. Each edition builds it with its own prof
 |---|---|---|---|
 | openVana Base 1 | VanaKernel 2.1 | desktop | `7.3.x-VanaKernel2.1` |
 | openVana Server 1.0 | VanaKernel 2.1 Hydra | server | `7.3.x-vanakernel2.1-hydra` |
-| openVana 27 (until it moves to 2.2) | VanaKernel 2.1 | gaming | `7.3.x-VanaKernel2.1` |
 
-Base 1 and Server 1.0 are moving from VanaKernel 2.0 to 2.1; openVana 27 is moving to
-[VanaKernel 2.2](../2.2/) on Linux 7.4.
+Base 1 and Server 1.0 are moving from VanaKernel 2.0 to 2.1. openVana 27 runs
+[VanaKernel 2.2](../2.2/) on Linux 7.4; the gaming profile is still part of 2.1.
 
 ## What makes it VanaKernel
 
@@ -60,7 +59,7 @@ console and on the panic screen. `logo/make-logo.py` draws it.
 | `vanakernel.config` | Settings every edition shares |
 | `logo/make-logo.py` | Draws the boot and panic logos |
 
-The editions' build scripts (`base-1/kernel`, `server-1/kernel`, `27/kernel`) call `kver.sh` and
+The editions' build scripts (`base-1/kernel`, `server-1/kernel`) call `kver.sh` and
 `apply.sh`, then add their own configuration fragment. New 7.3.x releases are used automatically;
 2.1 always stays on Linux 7.3. Newer Linux comes with newer VanaKernel versions ([2.2](../2.2/): Linux 7.4).
 
