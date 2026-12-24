@@ -8,7 +8,7 @@ on top. It is the kernel of **openVana 27**:
 |---|---|---|---|
 | openVana 27 | VanaKernel 2.2 | gaming | `7.4.x-VanaKernel2.2` |
 
-openVana Base 1 and Server 1.0 are moving to [VanaKernel 2.1](../2.1/) on Linux 7.3, the long-term Linux.
+openVana Server 1.0 runs [VanaKernel 2.1](../2.1/) on Linux 7.3, the long-term Linux; Base 1 is moving to it.
 
 ## New in 2.2
 
