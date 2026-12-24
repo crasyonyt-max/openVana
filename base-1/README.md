@@ -15,7 +15,7 @@ Licensed under the GNU GPL v3 (see `LICENSE`). The kernel remains GPL v2.
 
 | Part | What it is |
 |---|---|
-| **VanaKernel 2.0** | Linux 7.3.9 with openVana's own config (`kernel/vanakernel.config`): boot drivers built in, Android binder enabled, debugging stripped. |
+| **VanaKernel 2.1** | [VanaKernel 2.1](../vanakernel/2.1/) (desktop profile): Linux 7.3, the long-term Linux, with openVana's own subsystem (`/proc/vanakernel`), boot logo and desktop defaults (less swapping, room for the many memory mappings Wine and Android apps use), plus this edition's config (`kernel/vanakernel.config`): boot drivers built in, Android binder enabled, debugging stripped. |
 | **vana-shell** | openVana's desktop (`shell/vana-shell.c`, ~400 lines of C, ~30 KB binary): black background, taskbar, clock, start menu with search, *Install APK…*, *Run EXE…*, restart and shut down. |
 | **Chromium** | The browser. Runs natively on Wayland. |
 | **APK support** | Waydroid (Android in a container). Configured as a **tablet** (`ro.build.characteristics=tablet`, 160 dpi, so the smallest width is at least 600dp), so apps use their tablet layouts. Each app opens in its own window. |
@@ -27,8 +27,11 @@ no terminal, no file manager, no office suite.
 
 ## Updates
 
+**December 2026 (3):**
+- **VanaKernel 2.1** on **Linux 7.3.11**. Linux 7.3 is the long-term Linux, with security fixes until October 2028; new 7.3.x security releases are picked up automatically.
+
 **December 2026 (2):**
-- Base 1 stays on **VanaKernel 2.0** (Linux 7.3.9) for now. The new [VanaKernel 2.1](../vanakernel/) comes to openVana 27 first.
+- **VanaKernel 2.1:** VanaKernel is now its own kernel built on Linux 7.3 ([`vanakernel/2.1/`](../vanakernel/2.1/)): a VanaKernel subsystem (`/proc/vanakernel`, `/sys/kernel/vanakernel`), the VanaKernel boot logo instead of Tux, and the desktop profile: less eager swapping and a much higher memory-mapping limit, which Wine games and Android apps need.
 
 **December 2026:**
 - **VanaKernel 2.0** on Linux 7.3.9 (was VanaKernel on Linux 6.12 LTS). The configuration was adapted to Linux 7 (new "lazy" preemption for a responsive desktop, the legacy iptables switch Waydroid needs, and the sound core for Intel SOF laptops).
@@ -68,7 +71,7 @@ To skip the Android download (about 800 MB) on first boot, put Waydroid's
 ## Layout
 
 ```
-kernel/    VanaKernel 2.0 config + build script (+ patches/)
+kernel/    VanaKernel config for Base + build script (the VanaKernel itself is in ../vanakernel)
 shell/     vana-shell: background, taskbar, start menu
 rootfs/    package list, system config overlay, build script
 iso/       initramfs init, GRUB menu, ISO build script

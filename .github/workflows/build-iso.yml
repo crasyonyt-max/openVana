@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["base-1/**", "!base-1/docs/**", "!base-1/README.md", ".github/workflows/build-iso.yml"]
+    paths: ["base-1/**", "vanakernel/2.1/**", "!base-1/docs/**", "!base-1/README.md", ".github/workflows/build-iso.yml"]
 
 permissions:
   contents: write
@@ -22,7 +22,7 @@ jobs:
         shell: bash
         working-directory: "base-1"
     env:
-      RUN: docker run --rm -e KVER -v ${{ github.workspace }}/base-1:/src openvana-build
+      RUN: docker run --rm -e KVER -v ${{ github.workspace }}/base-1:/src -v ${{ github.workspace }}/vanakernel/2.1:/vanakernel openvana-build
     steps:
       - name: Free disk space
         working-directory: /
@@ -33,10 +33,12 @@ jobs:
       - name: Build environment
         run: docker build -t openvana-build -f Containerfile . 2>&1 | tee -a build.log
 
-      # The Linux release is part of the cache key: changing it triggers a fresh VanaKernel build.
-      - name: Linux release of VanaKernel 2.0
+      # The newest Linux release of VanaKernel's series (vanakernel/2.1/LINUX) is part of the cache
+      # key: every new Linux security release automatically triggers a fresh VanaKernel build.
+      - name: Find the Linux release for VanaKernel
         run: |
-          KVER=7.3.9   # VanaKernel 2.0 = Linux 7.3.9 (VanaKernel 2.1 is only in openVana 27 for now)
+          KVER=$(../vanakernel/2.1/kver.sh)
+          [ -n "$KVER" ] || { echo "could not determine the Linux release"; exit 1; }
           echo "KVER=$KVER" >> "$GITHUB_ENV"
           echo "Linux $KVER" | tee -a build.log
 
@@ -45,7 +47,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: base-1/out/kernel
-          key: vanakernel-${{ env.KVER }}-${{ hashFiles('base-1/kernel/**', 'base-1/Containerfile') }}
+          key: vanakernel-${{ env.KVER }}-${{ hashFiles('base-1/kernel/**', 'base-1/Containerfile', 'vanakernel/2.1/**') }}
 
       - name: Build VanaKernel
         if: steps.kcache.outputs.cache-hit != 'true'
@@ -57,7 +59,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: base-1/out/kernel
-          key: vanakernel-${{ env.KVER }}-${{ hashFiles('base-1/kernel/**', 'base-1/Containerfile') }}
+          key: vanakernel-${{ env.KVER }}-${{ hashFiles('base-1/kernel/**', 'base-1/Containerfile', 'vanakernel/2.1/**') }}
 
       - name: Build root filesystem
         run: $RUN ./rootfs/build-rootfs.sh 2>&1 | tee -a build.log
@@ -77,7 +79,7 @@ jobs:
           gh release delete base-1 --yes --cleanup-tag 2>&1 | tee -a build.log || true
           gh release create base-1 "$ISO" "$ISO.sha256" \
             --title "openVana Base 1" \
-            --notes "Bootable openVana Base 1 ISO (x86_64, BIOS + UEFI). Write it to a USB stick (e.g. with balenaEtcher or Rufus) and boot. Update: Alpine 3.25 base with all security updates, Wine ${WINE:-11}, VanaKernel 2.0 (Linux $(cut -d- -f1 out/kernel/release)). Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
+            --notes "Bootable openVana Base 1 ISO (x86_64, BIOS + UEFI). Write it to a USB stick (e.g. with balenaEtcher or Rufus) and boot. Update: Alpine 3.25 base with all security updates, Wine ${WINE:-11}, VanaKernel $(cat ../vanakernel/2.1/VERSION) (Linux $(cut -d- -f1 out/kernel/release)). Built from ${GITHUB_SHA::7}." 2>&1 | tee -a build.log
 
       - name: Report failure
         if: failure()
