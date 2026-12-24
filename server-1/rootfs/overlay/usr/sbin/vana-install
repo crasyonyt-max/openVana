@@ -155,7 +155,7 @@ install_system() {
         chroot "$TARGET" grub-install --target=i386-pc "$DISK"
     fi
 
-    # boot VanaKernel 2.0 Hydra by default; the Debian kernel stays in the menu as fallback
+    # boot VanaKernel 2.1 Hydra by default; the Debian kernel stays in the menu as fallback
     hydra=$(cd "$TARGET/boot" && ls vmlinuz-*-vanakernel*-hydra 2>/dev/null | sed "s/^vmlinuz-//" | sort -V | tail -1 || true)
     if [ -n "$hydra" ]; then
         echo "GRUB_DEFAULT=\"gnulinux-$hydra-advanced-$root_uuid\"" > "$TARGET/etc/default/grub.d/10-default-kernel.cfg"
