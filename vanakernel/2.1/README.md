@@ -9,8 +9,7 @@ patches, defaults and boot logo on top. Each edition builds it with its own prof
 | openVana Base 1 | VanaKernel 2.1 | desktop | `7.3.x-VanaKernel2.1` |
 | openVana Server 1.0 | VanaKernel 2.1 Hydra | server | `7.3.x-vanakernel2.1-hydra` |
 
-Server 1.0 runs 2.1; Base 1 is moving from VanaKernel 2.0 to 2.1. openVana 27 runs
-[VanaKernel 2.2](../2.2/) on Linux 7.4; the gaming profile is still part of 2.1.
+openVana 27 runs [VanaKernel 2.2](../2.2/) on Linux 7.4. The gaming profile is still part of 2.1.
 
 ## What makes it VanaKernel
 
