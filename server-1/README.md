@@ -15,11 +15,15 @@ Windows programs (`.exe` / `.msi`) through Wine, with or without a screen.
 holiday wallpaper on the desktop and lock screen; a snowy login screen with a greeting and the openVana
 logo in a Santa hat; and a holiday greeting in the console and SSH login banner.
 
-![Holiday desktop](docs/holiday-desktop.png)
-
-| GNOME desktop (optional) | GNOME login screen |
+| Desktop | Login screen with the greeting |
 |---|---|
-| ![GNOME desktop](docs/gnome-desktop.png) | ![GNOME login screen](docs/gnome-login.png) |
+| ![Holiday desktop](docs/holiday-desktop.png) | ![Holiday login screen](docs/holiday-login.png) |
+| **Lock screen** | **First login** |
+| ![Holiday lock screen](docs/holiday-lock.png) | ![GNOME desktop](docs/gnome-desktop.png) |
+
+**GNOME login screen** (the desktop is optional; the installer asks):
+
+![GNOME login screen](docs/gnome-login.png)
 
 **Text mode** (without a desktop): the login banner shows the IP address, kernel, memory and disk.
 
@@ -29,8 +33,7 @@ logo in a Santa hat; and a holiday greeting in the console and SSH login banner.
 
 ![Installer software selection](docs/installer.png)
 
-The holiday desktop screenshots show Debian 13's GNOME with openVana Server's desktop settings; the
-other screenshots are from openVana Server 1.0 running in a virtual machine.
+All screenshots are from openVana Server 1.0 running in a virtual machine.
 
 ## What's inside
 
