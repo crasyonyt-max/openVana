@@ -1,16 +1,35 @@
 #!/bin/sh
 # openVana Server: the holiday look for Christmas and New Year 2027, from 1 December 2026 to
-# 6 January 2027. Runs at every boot, before the login screen: during the holidays the GNOME
-# desktop and lock screen show the holiday wallpaper, afterwards they are black again.
-# Only the default changes: a wallpaper that someone picked in GNOME Settings stays.
+# 6 January 2027. Runs at every boot, before the login screen. During the holidays:
+#   - desktop and lock screen: the holiday wallpaper (a GNOME default: a wallpaper that someone
+#     picked in GNOME Settings stays)
+#   - login screen: the snowy background (openvana-holiday@openvana extension), a greeting and
+#     the openVana logo with a Santa hat
+# Afterwards everything is back to normal by itself. (The console/SSH greeting is in
+# /etc/update-motd.d/05-openvana.)
 SCHEMAS=/usr/share/glib-2.0/schemas
 OVERRIDE=$SCHEMAS/91_openvana-holiday.gschema.override
+GDM_CONF=/usr/share/gdm/dconf/95-openvana-holiday
 PICTURE=/usr/share/openvana/backgrounds/holiday-2027.jpg
 
-today=$(date +%Y%m%d)
-if [ "$today" -ge 20261201 ] && [ "$today" -le 20270106 ] && [ -f "$PICTURE" ]; then
-    [ -f "$OVERRIDE" ] && exit 0
-    cat > "$OVERRIDE" <<END
+in_season() {
+    today=$(date +%Y%m%d)
+    [ "$today" -ge 20261201 ] && [ "$today" -le 20270106 ]
+}
+# put FILE < text: write the file when its text changes (true when it changed)
+put() {
+    new=$(cat)
+    [ -f "$1" ] && [ "$(cat "$1")" = "$new" ] && return 1
+    printf '%s\n' "$new" > "$1"
+}
+# drop FILE: remove it (true when it was there)
+drop() {
+    [ -f "$1" ] || return 1
+    rm -f "$1"
+}
+
+if in_season && [ -f "$PICTURE" ]; then
+    put "$OVERRIDE" <<END && glib-compile-schemas "$SCHEMAS"
 # written by vana-holiday (removed again after 6 January 2027)
 [org.gnome.desktop.background]
 picture-uri='file://$PICTURE'
@@ -21,8 +40,19 @@ picture-options='zoom'
 picture-uri='file://$PICTURE'
 picture-options='zoom'
 END
+    # the login screen's settings (GDM compiles this folder when it starts)
+    [ -d "${GDM_CONF%/*}" ] && put "$GDM_CONF" <<END
+# written by vana-holiday (removed again after 6 January 2027)
+[org/gnome/shell]
+enabled-extensions=['openvana-holiday@openvana']
+
+[org/gnome/login-screen]
+logo='/usr/share/openvana/holiday-logo.png'
+banner-message-enable=true
+banner-message-text='Merry Christmas and a Happy New Year 2027!'
+END
 else
-    [ -f "$OVERRIDE" ] || exit 0
-    rm -f "$OVERRIDE"
+    drop "$OVERRIDE" && glib-compile-schemas "$SCHEMAS"
+    drop "$GDM_CONF"
 fi
-glib-compile-schemas "$SCHEMAS"
+exit 0

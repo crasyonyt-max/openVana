@@ -11,7 +11,9 @@ Windows programs (`.exe` / `.msi`) through Wine, with or without a screen.
 
 ## Preview
 
-**Holidays 2026/27:** until 6 January 2027 the GNOME desktop wears its Christmas and New Year look.
+**Holidays 2026/27:** until 6 January 2027 openVana Server wears its Christmas and New Year look: the
+holiday wallpaper on the desktop and lock screen; a snowy login screen with a greeting and the openVana
+logo in a Santa hat; and a holiday greeting in the console and SSH login banner.
 
 ![Holiday desktop](docs/holiday-desktop.png)
 
@@ -75,7 +77,11 @@ hardware support. On top of that it applies the VanaKernel changes
 ## Updates
 
 **December 2026 (4):**
-- **Christmas and New Year 2027 look** for the GNOME desktop: a holiday wallpaper (northern lights, fireworks, a lit tree and snow, in openVana green) on the desktop and the lock screen. It shows from 1 December 2026 to 6 January 2027; after that the desktop is black again by itself. A wallpaper you picked yourself in GNOME Settings stays. The wallpaper is drawn by [`branding/src/holiday-wallpaper.py`](branding/src/holiday-wallpaper.py).
+- **Christmas and New Year 2027 look**, from 1 December 2026 to 6 January 2027; afterwards everything is back to normal by itself:
+  - **Desktop and lock screen:** a holiday wallpaper (northern lights, fireworks, a lit tree and snow, in openVana green). A wallpaper you picked yourself in GNOME Settings stays.
+  - **Login screen:** the snowy scene as background (a small login-screen extension that only adds a stylesheet, so GNOME's own theme files stay untouched), the greeting "Merry Christmas and a Happy New Year 2027!" and the openVana logo with a Santa hat.
+  - **Console and SSH login banner:** a holiday greeting line.
+  - The pictures are drawn by [`branding/src/holiday-wallpaper.py`](branding/src/holiday-wallpaper.py) and [`branding/src/holiday-logo.py`](branding/src/holiday-logo.py); `vana-holiday` switches the look on and off at boot.
 
 **December 2026 (3):**
 - **VanaKernel 2.1 Hydra** on **Linux 7.3.11** (`linux-image-7.3.11-vanakernel2.1-hydra`). Linux 7.3 is the long-term Linux, with security fixes until October 2028; new 7.3.x security releases are picked up automatically. The kernel's default hostname is now `openvana-server`.

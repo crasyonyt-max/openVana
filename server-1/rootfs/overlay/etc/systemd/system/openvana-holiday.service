@@ -1,5 +1,5 @@
 [Unit]
-Description=openVana holiday look (Christmas and New Year 2027)
+Description=openVana holiday look (Christmas and New Year 2027): desktop and login screen
 # only with the GNOME desktop
 ConditionPathExists=/usr/bin/glib-compile-schemas
 Before=display-manager.service

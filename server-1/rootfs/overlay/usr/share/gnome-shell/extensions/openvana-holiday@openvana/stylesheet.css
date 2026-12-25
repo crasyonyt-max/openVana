@@ -1,0 +1,7 @@
+/* openVana Server holiday login screen: the snowy scene behind the user list */
+#lockDialogGroup {
+  background-color: #04090e;
+  background-image: url("file:///usr/share/openvana/backgrounds/holiday-2027-login.jpg");
+  background-size: cover;
+  background-position: center;
+}

@@ -11,6 +11,10 @@ else case "$(uname -r)" in
     *)                     kernel="Debian kernel $(uname -r) (fallback)" ;;
 esac; fi
 printf '\n  \033[1;32mopen\033[1;37mVana\033[0m Server %s   (%s)\n\n' "${VERSION:-}" "$kernel"
+today=$(date +%Y%m%d)       # the holidays 2026/27 (same dates as vana-holiday)
+if [ "$today" -ge 20261201 ] && [ "$today" -le 20270106 ]; then
+    printf '  \033[1;31m*\033[0m \033[1;32mMerry Christmas\033[0m and a \033[1;33mHappy New Year 2027!\033[0m \033[1;31m*\033[0m\n\n'
+fi
 printf '  IP address:  %s\n' "${ips:-none (no network)}"
 printf '  Uptime:      %s\n' "$(uptime -p 2>/dev/null | sed 's/^up //')"
 printf '  Load:        %s\n' "$(cut -d' ' -f1-3 /proc/loadavg)"

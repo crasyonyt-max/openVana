@@ -1,0 +1,8 @@
+{
+  "uuid": "openvana-holiday@openvana",
+  "name": "openVana holiday login screen",
+  "description": "The Christmas and New Year 2027 background for the openVana Server login screen. Turned on and off by vana-holiday.",
+  "shell-version": ["48"],
+  "session-modes": ["gdm"],
+  "url": "https://github.com/crasyonyt-max/openVana"
+}

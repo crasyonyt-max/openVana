@@ -1,12 +1,16 @@
 # openVana Server holiday wallpaper for Christmas and New Year 2027: northern lights over snowy
 # hills, a lit tree, fireworks and falling snow, in the openVana Server colours.
-# Usage: holiday-wallpaper.py OUT.jpg [WIDTH HEIGHT]   (needs python3-pil, python3-numpy, fonts-inter)
+# Usage: holiday-wallpaper.py OUT.jpg [WIDTH HEIGHT] [--login]   (needs python3-pil, python3-numpy, fonts-inter)
+#   --login: the same scene without the greeting and a little darker, for the login screen
+#            (the user list and password field sit in the middle)
 import math, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-OUT = sys.argv[1]
-W, H = (int(sys.argv[2]), int(sys.argv[3])) if len(sys.argv) > 3 else (3840, 2160)
+LOGIN = "--login" in sys.argv
+ARGS = [a for a in sys.argv[1:] if a != "--login"]
+OUT = ARGS[0]
+W, H = (int(ARGS[1]), int(ARGS[2])) if len(ARGS) > 2 else (3840, 2160)
 S = W / 3840                                   # everything is laid out for 3840x2160
 DARK = (14, 59, 44); GREEN = (76, 219, 154); WHITE = (240, 240, 236); GOLD = (255, 204, 102); RED = (235, 84, 84)
 F = "/usr/share/fonts/opentype/inter/%s.otf"
@@ -144,29 +148,30 @@ for i in range(10):
 d.polygon(pts, fill=GOLD + (255,))
 img = over(img, glow(glow(sp, 12), 60, 0.9))
 
-# ---- greeting ----
-tx0, ty0 = 360 * S, 610 * S
-txt = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(txt)
-big = ImageFont.truetype(F % "InterDisplay-Black", int(560 * S))
-d.text((tx0, ty0), "2027", font=big, fill=(255, 255, 255, 255))
-a = np.asarray(txt, dtype=np.float32)                                # white -> green gradient inside the letters
-g = np.clip((np.arange(H)[:, None] - ty0 - 120 * S) / (520 * S), 0, 1)[..., None]
-a[..., :3] = np.array(WHITE) * (1 - g) + np.array(GREEN) * g
-txt = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
-img = over(img, glow(txt, 40, 0.55))
+if not LOGIN:
+    # ---- greeting ----
+    tx0, ty0 = 360 * S, 610 * S
+    txt = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(txt)
+    big = ImageFont.truetype(F % "InterDisplay-Black", int(560 * S))
+    d.text((tx0, ty0), "2027", font=big, fill=(255, 255, 255, 255))
+    a = np.asarray(txt, dtype=np.float32)                                # white -> green gradient inside the letters
+    g = np.clip((np.arange(H)[:, None] - ty0 - 120 * S) / (520 * S), 0, 1)[..., None]
+    a[..., :3] = np.array(WHITE) * (1 - g) + np.array(GREEN) * g
+    txt = Image.fromarray(np.clip(a, 0, 255).astype(np.uint8))
+    img = over(img, glow(txt, 40, 0.55))
 
-t2 = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(t2)
-med = ImageFont.truetype(F % "Inter-Medium", int(104 * S))
-d.text((tx0 + 16 * S, ty0 + 690 * S), "Merry Christmas", font=med, fill=WHITE + (255,))
-d.text((tx0 + 16 * S, ty0 + 830 * S), "& a Happy New Year", font=med, fill=GREEN + (255,))
-img = over(img, glow(t2, 14, 0.5))
+    t2 = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(t2)
+    med = ImageFont.truetype(F % "Inter-Medium", int(104 * S))
+    d.text((tx0 + 16 * S, ty0 + 690 * S), "Merry Christmas", font=med, fill=WHITE + (255,))
+    d.text((tx0 + 16 * S, ty0 + 830 * S), "& a Happy New Year", font=med, fill=GREEN + (255,))
+    img = over(img, glow(t2, 14, 0.5))
 
-logo = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(logo)
-sm = ImageFont.truetype(F % "Inter-Regular", int(58 * S)); smb = ImageFont.truetype(F % "Inter-Bold", int(58 * S))
-x, yy = tx0 + 20 * S, ty0 + 1010 * S
-for s, f, c in [("open", sm, (40, 60, 64)), ("Vana", smb, (20, 110, 76)), (" Server 1.0", sm, (40, 60, 64))]:
-    d.text((x, yy), s, font=f, fill=c + (255,)); x += f.getlength(s)
-img = over(img, logo)
+    logo = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(logo)
+    sm = ImageFont.truetype(F % "Inter-Regular", int(58 * S)); smb = ImageFont.truetype(F % "Inter-Bold", int(58 * S))
+    x, yy = tx0 + 20 * S, ty0 + 1010 * S
+    for s, f, c in [("open", sm, (40, 60, 64)), ("Vana", smb, (20, 110, 76)), (" Server 1.0", sm, (40, 60, 64))]:
+        d.text((x, yy), s, font=f, fill=c + (255,)); x += f.getlength(s)
+    img = over(img, logo)
 
 # ---- falling snow: far flakes small and sharp, near flakes big and soft ----
 for count, rmin, rmax, blur, alpha in [(900, 1.5, 3.5, 0.6, 200), (260, 4, 8, 2.5, 220), (40, 12, 22, 7, 170)]:
@@ -176,6 +181,9 @@ for count, rmin, rmax, blur, alpha in [(900, 1.5, 3.5, 0.6, 200), (260, 4, 8, 2.
         r = (rmin + rng.random() * (rmax - rmin)) * S
         d.ellipse([x - r, yy - r, x + r, yy + r], fill=(255, 255, 255, int(alpha * (0.5 + rng.random() * 0.5))))
     img = over(img, sn.filter(ImageFilter.GaussianBlur(blur * S)))
+
+if LOGIN:                                                            # calmer behind the login dialog
+    img = Image.blend(img, Image.new("RGBA", (W, H), (2, 8, 10, 255)), 0.28)
 
 img.convert("RGB").save(OUT, quality=92, optimize=True)      # .jpg keeps the ISO small
 print(f"{OUT}: {W}x{H}")
