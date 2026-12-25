@@ -1,0 +1,28 @@
+#!/bin/sh
+# openVana Server: the holiday look for Christmas and New Year 2027, from 1 December 2026 to
+# 6 January 2027. Runs at every boot, before the login screen: during the holidays the GNOME
+# desktop and lock screen show the holiday wallpaper, afterwards they are black again.
+# Only the default changes: a wallpaper that someone picked in GNOME Settings stays.
+SCHEMAS=/usr/share/glib-2.0/schemas
+OVERRIDE=$SCHEMAS/91_openvana-holiday.gschema.override
+PICTURE=/usr/share/openvana/backgrounds/holiday-2027.jpg
+
+today=$(date +%Y%m%d)
+if [ "$today" -ge 20261201 ] && [ "$today" -le 20270106 ] && [ -f "$PICTURE" ]; then
+    [ -f "$OVERRIDE" ] && exit 0
+    cat > "$OVERRIDE" <<END
+# written by vana-holiday (removed again after 6 January 2027)
+[org.gnome.desktop.background]
+picture-uri='file://$PICTURE'
+picture-uri-dark='file://$PICTURE'
+picture-options='zoom'
+
+[org.gnome.desktop.screensaver]
+picture-uri='file://$PICTURE'
+picture-options='zoom'
+END
+else
+    [ -f "$OVERRIDE" ] || exit 0
+    rm -f "$OVERRIDE"
+fi
+glib-compile-schemas "$SCHEMAS"

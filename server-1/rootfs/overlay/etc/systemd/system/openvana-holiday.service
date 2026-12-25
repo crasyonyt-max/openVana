@@ -1,0 +1,12 @@
+[Unit]
+Description=openVana holiday look (Christmas and New Year 2027)
+# only with the GNOME desktop
+ConditionPathExists=/usr/bin/glib-compile-schemas
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/vana-holiday
+
+[Install]
+WantedBy=multi-user.target

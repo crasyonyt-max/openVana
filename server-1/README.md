@@ -11,6 +11,10 @@ Windows programs (`.exe` / `.msi`) through Wine, with or without a screen.
 
 ## Preview
 
+**Holidays 2026/27:** until 6 January 2027 the GNOME desktop wears its Christmas and New Year look.
+
+![Holiday desktop](docs/holiday-desktop.png)
+
 | GNOME desktop (optional) | GNOME login screen |
 |---|---|
 | ![GNOME desktop](docs/gnome-desktop.png) | ![GNOME login screen](docs/gnome-login.png) |
@@ -23,7 +27,8 @@ Windows programs (`.exe` / `.msi`) through Wine, with or without a screen.
 
 ![Installer software selection](docs/installer.png)
 
-All screenshots are from openVana Server 1.0 running in a virtual machine.
+The holiday desktop screenshots show Debian 13's GNOME with openVana Server's desktop settings; the
+other screenshots are from openVana Server 1.0 running in a virtual machine.
 
 ## What's inside
 
@@ -68,6 +73,9 @@ hardware support. On top of that it applies the VanaKernel changes
 - **Fallback kernel:** if VanaKernel Hydra ever fails to boot, pick "Debian GNU/Linux" in the boot menu.
 
 ## Updates
+
+**December 2026 (4):**
+- **Christmas and New Year 2027 look** for the GNOME desktop: a holiday wallpaper (northern lights, fireworks, a lit tree and snow, in openVana green) on the desktop and the lock screen. It shows from 1 December 2026 to 6 January 2027; after that the desktop is black again by itself. A wallpaper you picked yourself in GNOME Settings stays. The wallpaper is drawn by [`branding/src/holiday-wallpaper.py`](branding/src/holiday-wallpaper.py).
 
 **December 2026 (3):**
 - **VanaKernel 2.1 Hydra** on **Linux 7.3.11** (`linux-image-7.3.11-vanakernel2.1-hydra`). Linux 7.3 is the long-term Linux, with security fixes until October 2028; new 7.3.x security releases are picked up automatically. The kernel's default hostname is now `openvana-server`.
