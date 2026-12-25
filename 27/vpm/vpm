@@ -2,6 +2,7 @@
 """vpm — the openVana 27 package manager.
 
   vpm update                 fetch the package index
+  vpm check [--json|--tsv]   show which updates are available (no root needed, changes nothing)
   vpm upgrade                install newer versions of installed packages
   vpm install NAME|FILE ...  install packages (with dependencies) or local .vpm files
   vpm remove NAME ...        remove packages
@@ -17,20 +18,73 @@ A package (name-version.vpm) is a zstd-compressed tar archive with the files to 
 SHA-256 checksum; a package is only installed when the checksum matches.
 The index itself is signed (index.json.sig, Ed25519): "vpm update" only accepts an index
 whose signature matches one of the trusted keys in /etc/vpm/keys/*.pem.
+
+Your files are safe:
+  - vpm never writes or deletes anything in home folders (/home, /root) or other places for
+    personal data (/mnt, /media, /srv, /tmp); a package that wants to is refused.
+  - A configuration file in /etc that you changed is never replaced: the new version is saved
+    next to it as FILE.vpmnew.
+  - A file of yours that no package owns is copied to FILE.vpmsave before a package puts its
+    own file there. vpm only ever deletes files that the package itself installed.
+  - Everything is downloaded and checked before anything is changed; files are replaced in one
+    step each, so programs that are running can be updated.
+
+upgrade options (used by Settings):
+  --refresh      run "vpm update" first
+  --expect SHA   only go on if the package index is the one "vpm check" showed (its "index")
+  --progress     print "@download I/N NAME" and "@install I/N NAME" lines
 """
-import hashlib, io, json, os, shutil, subprocess, sys, tarfile, tempfile, urllib.request
+import errno, fcntl, hashlib, io, json, os, shutil, subprocess, sys, tarfile, tempfile, time, urllib.error, urllib.request
 
 ROOT = os.environ.get("VPM_ROOT", "/")
 CONF = os.path.join(ROOT, "etc/vpm.conf")
 DB = os.path.join(ROOT, "var/lib/vpm")
 CACHE = os.path.join(ROOT, "var/cache/vpm")
 KEYS = os.path.join(ROOT, "etc/vpm/keys")
+LOG = os.path.join(ROOT, "var/log/vpm.log")
 DEFAULT_REPO = "https://github.com/crasyonyt-max/openVana/releases/download/vpm-27"
+
+# personal data: vpm never writes or deletes here
+PROTECTED = ("home/", "root/", "mnt/", "media/", "srv/", "tmp/", "run/", "proc/", "sys/", "dev/")
+# packages after whose update a restart is the simplest way to use the new version
+RESTART = {"vanawm", "wlroots", "mesa", "libdrm", "wayland", "libinput", "glib2", "pipewire", "wireplumber",
+           "iwd", "bluez", "cups", "sudo", "linux-firmware", "linux"}
+PROGRESS = False
+
+
+class VpmError(Exception):
+    pass
 
 
 def die(msg):
-    print(f"vpm: {msg}", file=sys.stderr)
-    sys.exit(1)
+    raise VpmError(msg)
+
+
+def note(msg):
+    """print, and keep working when nobody reads any more (Settings closed during an update):
+    stopping halfway through would be worse"""
+    try:
+        print(msg, flush=True)
+    except (BrokenPipeError, OSError):
+        sys.stdout = open(os.devnull, "w")
+
+
+def log(msg):
+    try:
+        os.makedirs(os.path.dirname(LOG), exist_ok=True)
+        with open(LOG, "a") as f:
+            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def protected(path):
+    p = path.strip("/") + "/"
+    return any(p.startswith(x) for x in PROTECTED)
+
+
+def is_config(path):
+    return path.startswith("etc/")
 
 
 def repo_url():
@@ -69,9 +123,27 @@ def installed():
     return {n: json.load(open(os.path.join(d, n, "info.json"))) for n in sorted(os.listdir(d))}
 
 
+def is_root():
+    return os.geteuid() == 0 or ROOT != "/"
+
+
 def need_root():
-    if os.geteuid() != 0 and ROOT == "/":
+    if not is_root():
         die("this needs root, try: sudo vpm " + " ".join(sys.argv[1:]))
+
+
+_lock = None
+
+
+def lock():
+    """one vpm at a time changes the system (Software and Settings both use vpm)"""
+    global _lock
+    os.makedirs(DB, exist_ok=True)
+    _lock = open(os.path.join(DB, "lock"), "w")
+    try:
+        fcntl.flock(_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        die("another vpm is already running (in Software or Settings?), try again when it is done")
 
 
 def fetch(url, dest):
@@ -86,6 +158,10 @@ def sha256(path):
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
+
+
+def mb(n):
+    return f"{n / 1e6:.1f} MB" if n < 1e9 else f"{n / 1e9:.2f} GB"
 
 
 def keep_setuid(member, dest):
@@ -105,44 +181,145 @@ def open_pkg(path):
     return info, tar
 
 
+def pkg_files(name):
+    f = os.path.join(DB, "installed", name, "files")
+    return set(open(f).read().split("\n")) - {""} if os.path.exists(f) else set()
+
+
+def pkg_sums(name):
+    """checksums of the package's own configuration files, as it installed them"""
+    f = os.path.join(DB, "installed", name, "sums.json")
+    try:
+        return json.load(open(f))
+    except (OSError, ValueError):
+        return {}
+
+
 def owner_map():
     owners = {}
     for name in installed():
-        for f in open(os.path.join(DB, "installed", name, "files")).read().split("\n"):
-            if f:
-                owners[f] = name
+        for f in pkg_files(name):
+            owners[f] = name
     return owners
+
+
+def user_changed(rel, sums):
+    """True when the configuration file at rel differs from what its package installed
+    (or when vpm cannot tell, because it has no checksum for it): then it is the user's."""
+    full = os.path.join(ROOT, rel)
+    if not os.path.isfile(full) or os.path.islink(full):
+        return False
+    return sums.get(rel) != sha256(full)
+
+
+def place(src, dst):
+    """move src to dst in one step (a running program keeps its old file until it restarts)"""
+    try:
+        os.replace(src, dst)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        tmp = os.path.join(os.path.dirname(dst), f".{os.path.basename(dst)}.vpmtmp")
+        if os.path.islink(src):
+            os.symlink(os.readlink(src), tmp)
+        else:
+            shutil.copy2(src, tmp)
+        os.replace(tmp, dst)
+
+
+def differs(a, b):
+    """same size and time = the same file (as rsync does), otherwise compare the contents"""
+    sa, sb = os.stat(a), os.stat(b)
+    if sa.st_size != sb.st_size:
+        return True
+    if int(sa.st_mtime) == int(sb.st_mtime):
+        return False
+    return sha256(a) != sha256(b)
+
+
+def place_backup(dst):
+    bak = dst + ".vpmsave"
+    if os.path.lexists(bak):
+        bak += time.strftime(".%Y%m%d%H%M%S")
+    shutil.copy2(dst, bak)
 
 
 def install_file(path):
     info, tar = open_pkg(path)
     name = info["name"]
     members = [m for m in tar.getmembers() if m.name != ".VPMINFO"]
-    for m in members:                       # refuse unsafe paths
+    for m in members:                       # refuse unsafe paths and personal-data folders
         if m.name.startswith("/") or ".." in m.name.split("/"):
             die(f"{os.path.basename(path)}: unsafe path {m.name}")
+        if protected(m.name) and not m.isdir():
+            die(f"{name}: refused, it would write to /{m.name} (personal files are never touched)")
     owners = owner_map()
     conflicts = [m.name for m in members if not m.isdir() and owners.get(m.name, name) != name]
     if conflicts:
         die(f"{name}: files belong to other packages: " + ", ".join(conflicts[:5]))
+    for m in members:                       # a file where a folder is (or the other way round)
+        dst = os.path.join(ROOT, m.name)
+        if m.isdir() and os.path.lexists(dst) and not os.path.isdir(dst):
+            die(f"{name}: /{m.name} should be a folder, but is a file")
+        if not m.isdir() and os.path.isdir(dst) and not os.path.islink(dst):
+            die(f"{name}: /{m.name} should be a file, but is a folder")
     old = installed().get(name)
-    old_files = set()
-    if old:
-        old_files = set(open(os.path.join(DB, "installed", name, "files")).read().split("\n")) - {""}
-    tar.extractall(ROOT, members=members, filter=keep_setuid)
+    old_files, old_sums = pkg_files(name), pkg_sums(name)
+
+    os.makedirs(CACHE, exist_ok=True)
+    stage = tempfile.mkdtemp(prefix=f".stage-{name}-", dir=CACHE)
+    kept, saved, sums = [], [], {}
+    try:
+        tar.extractall(stage, members=members, filter=keep_setuid)   # everything unpacked first
+        for m in members:
+            src, dst = os.path.join(stage, m.name), os.path.join(ROOT, m.name)
+            if m.isdir():
+                if not os.path.isdir(dst):
+                    os.makedirs(dst, exist_ok=True)
+                    os.chmod(dst, os.stat(src).st_mode & 0o7777)
+                continue
+            if not os.path.lexists(src):    # left out by the safety filter
+                continue
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if m.name not in old_files and not is_config(m.name) and m.isreg() and os.path.isfile(dst) and not os.path.islink(dst) \
+                    and differs(src, dst):
+                place_backup(dst)                    # a file of yours that no package owns: kept
+                saved.append(m.name)
+            if is_config(m.name) and m.isreg():
+                sums[m.name] = sha256(src)
+                if os.path.isfile(dst) and not os.path.islink(dst) and sha256(dst) != sums[m.name] \
+                        and user_changed(m.name, old_sums):
+                    place(src, dst + ".vpmnew")      # the user's version stays
+                    kept.append(m.name)
+                    continue
+            place(src, dst)
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+
     new_files = {m.name for m in members if not m.isdir()}
-    for f in sorted(old_files - new_files, reverse=True):   # files dropped by the new version
+    for f in sorted(old_files - new_files, reverse=True):   # files the new version no longer has
+        if protected(f):
+            continue
+        if is_config(f) and user_changed(f, old_sums):
+            kept.append(f)
+            continue
         try:
             os.remove(os.path.join(ROOT, f))
-        except FileNotFoundError:
+        except (FileNotFoundError, IsADirectoryError):
             pass
     d = os.path.join(DB, "installed", name)
     os.makedirs(d, exist_ok=True)
     json.dump(info, open(os.path.join(d, "info.json"), "w"), indent=1)
     open(os.path.join(d, "files"), "w").write("\n".join(sorted(new_files)) + "\n")
+    json.dump(sums, open(os.path.join(d, "sums.json"), "w"), indent=1)
     if info.get("post_install"):
         subprocess.run(["sh", "-c", info["post_install"]], cwd=ROOT, check=False)
-    print(f"installed {name} {info['version']}" + (f" (was {old['version']})" if old else ""))
+    for f in saved:
+        note(f"saved your own /{f} as /{f}.vpmsave")
+    for f in kept:
+        note(f"kept your changed /{f}" + (f" (the new version is /{f}.vpmnew)" if f in sums else ""))
+    note(f"installed {name} {info['version']}" + (f" (was {old['version']})" if old else ""))
+    log(f"installed {name} {info['version']}" + (f" (was {old['version']})" if old else ""))
 
 
 def resolve(names, idx, have):
@@ -161,20 +338,70 @@ def resolve(names, idx, have):
     return order
 
 
+def plan(idx, have):
+    """what an upgrade does: (install order, names being updated, {new package: needed by})"""
+    upd = {n for n, i in have.items() if n in idx and vercmp(idx[n]["version"], i["version"]) > 0}
+    order, seen, new = [], set(), {}
+    def visit(n, parent):
+        if n in seen:
+            return
+        seen.add(n)
+        if n not in idx:
+            die(f"{parent} needs {n}, which is not in the package list")
+        for dep in idx[n].get("depends", []):
+            if dep in upd or dep not in have:
+                visit(dep, n)
+        if n not in have:
+            new[n] = parent
+        order.append(n)
+    for n in sorted(upd):
+        visit(n, None)
+    return order, upd, new
+
+
+def space_needed(pkgs, idx):
+    """bytes to download (not yet in the cache) and an estimate for unpacking"""
+    dl = sum(idx[n].get("size", 0) for n in pkgs
+             if not os.path.exists(os.path.join(CACHE, idx[n]["file"])))
+    return dl, dl + 3 * sum(idx[n].get("size", 0) for n in pkgs) + 64_000_000
+
+
+def free_space():
+    st = os.statvfs(ROOT)
+    return st.f_bavail * st.f_frsize
+
+
 def download(pkgs, idx):
     os.makedirs(CACHE, exist_ok=True)
     files = []
-    for n in pkgs:
+    for i, n in enumerate(pkgs, 1):
         p = idx[n]
         dest = os.path.join(CACHE, p["file"])
+        if PROGRESS:
+            note(f"@download {i}/{len(pkgs)} {n}")
         if not (os.path.exists(dest) and sha256(dest) == p["sha256"]):
-            print(f"downloading {p['file']} ...")
-            fetch(f"{repo_url()}/{p['file']}", dest)
+            note(f"downloading {p['file']} ...")
+            try:
+                fetch(f"{repo_url()}/{p['file']}", dest)
+            except OSError as e:
+                die(f"could not download {p['file']} (is the computer still online?): {getattr(e, 'reason', e)}")
         if sha256(dest) != p["sha256"]:
             os.remove(dest)
             die(f"{p['file']}: checksum mismatch, download refused")
         files.append(dest)
     return files
+
+
+def install_all(pkgs, idx):
+    """download and check everything first, then install in dependency order"""
+    _, need = space_needed(pkgs, idx)
+    if free_space() < need:
+        die(f"not enough free disk space: the update needs about {mb(need)}, {mb(free_space())} is free")
+    files = download(pkgs, idx)
+    for i, f in enumerate(files, 1):
+        if PROGRESS:
+            note(f"@install {i}/{len(files)} {pkgs[i - 1]}")
+        install_file(f)
 
 
 def verify(path, sig):
@@ -190,48 +417,119 @@ def verify(path, sig):
     return False
 
 
-def cmd_update(_):
-    need_root()
-    os.makedirs(DB, exist_ok=True)
-    new, sig = os.path.join(DB, "index.json.new"), os.path.join(DB, "index.json.sig")
+def fetch_index(dest_dir):
+    """download index.json + its signature into dest_dir and check the signature"""
+    new, sig = os.path.join(dest_dir, "index.json.new"), os.path.join(dest_dir, "index.json.sig")
     try:
         fetch(f"{repo_url()}/index.json", new)
         fetch(f"{repo_url()}/index.json.sig", sig)
+    except urllib.error.HTTPError as e:
+        die(f"The update server has no package list for openVana 27 right now (HTTP {e.code}). Try again later.")
     except OSError as e:
-        die(f"could not download the package index: {e}")
+        die(f"Could not reach the update server. Is the computer connected to the internet? ({getattr(e, 'reason', e)})")
     if not verify(new, sig):
         os.remove(new)
-        die("the package index has no valid signature, update refused (keeping the old index)")
+        die("the package list has no valid signature, update refused")
+    return new
+
+
+def cmd_update(_):
+    need_root()
+    os.makedirs(DB, exist_ok=True)
+    new = fetch_index(DB)
     os.replace(new, os.path.join(DB, "index.json"))
-    print("signature OK")
-    print(f"{len(index())} packages available")
+    note("signature OK")
+    note(f"{len(index())} packages available")
+
+
+def cmd_check(args):
+    """the update plan, without changing anything (as root it also stores the new index)"""
+    as_json, as_tsv = "--json" in args, "--tsv" in args
+    t = lambda v: str(v).replace("\t", " ").replace("\n", " ")
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            new = fetch_index(tmp)
+            digest = sha256(new)
+            data = json.load(open(new))
+            if is_root():
+                os.makedirs(DB, exist_ok=True)
+                shutil.copy(new, os.path.join(DB, "index.json"))
+        idx = {p["name"]: p for p in data["packages"]}
+        have = installed()
+        order, upd, new_pkgs = plan(idx, have)
+        dl, need = space_needed(order, idx)
+        res = {"ok": True, "index": digest, "checked": int(time.time()),
+               "updates": [{"name": n, "from": have[n]["version"], "to": idx[n]["version"],
+                            "description": idx[n].get("description", ""), "size": idx[n].get("size", 0)}
+                           for n in order if n in upd],
+               "new": [{"name": n, "to": idx[n]["version"], "description": idx[n].get("description", ""),
+                        "size": idx[n].get("size", 0), "needed_by": new_pkgs[n]} for n in order if n in new_pkgs],
+               "download": dl, "space_needed": need, "space_free": free_space(),
+               "restart": any(n in RESTART for n in order)}
+    except VpmError as e:
+        if as_json:
+            print(json.dumps({"ok": False, "error": str(e)}))
+            sys.exit(1)
+        if as_tsv:
+            print("error\t" + t(e))
+            sys.exit(1)
+        raise
+    if as_json:
+        print(json.dumps(res, indent=1))
+        return
+    if as_tsv:       # one record per line, for Settings
+        print("\t".join(map(t, ["ok", digest, dl, need, res["space_free"], int(res["restart"])])))
+        for u in res["updates"]:
+            print("\t".join(map(t, ["update", u["name"], u["from"], u["to"], u["size"], u["description"]])))
+        for u in res["new"]:
+            print("\t".join(map(t, ["new", u["name"], "", u["to"], u["size"], u["description"]])))
+        return
+    if not order:
+        note("everything is up to date")
+        return
+    for u in res["updates"]:
+        note(f"{u['name']} {u['from']} -> {u['to']}")
+    for u in res["new"]:
+        note(f"{u['name']} {u['to']} (new, needed by {u['needed_by']})")
+    note(f"{len(order)} package(s), {mb(dl)} to download" + (", restart afterwards" if res["restart"] else ""))
 
 
 def cmd_install(args):
     need_root()
+    lock()
     local = [a for a in args if a.endswith(".vpm") and os.path.exists(a)]
     names = [a for a in args if a not in local]
     if names:
-        idx, have = index(), installed()
-        for f in download(resolve(names, idx, have), idx):
-            install_file(f)
+        idx = index()
+        install_all(resolve(names, idx, installed()), idx)
     for f in local:
         install_file(f)
 
 
-def cmd_upgrade(_):
+def cmd_upgrade(args):
+    global PROGRESS
     need_root()
-    idx, have = index(), installed()
-    todo = [n for n, i in have.items() if n in idx and vercmp(idx[n]["version"], i["version"]) > 0]
-    if not todo:
-        print("everything is up to date")
+    PROGRESS = "--progress" in args
+    lock()
+    if "--refresh" in args:
+        cmd_update([])
+    if "--expect" in args:
+        want = args[args.index("--expect") + 1] if args.index("--expect") + 1 < len(args) else ""
+        if sha256(os.path.join(DB, "index.json")) != want:
+            die("the available updates changed since they were shown, check for updates again")
+    idx = index()
+    order, upd, _ = plan(idx, installed())
+    if not order:
+        note("everything is up to date")
         return
-    for f in download(todo, idx):
-        install_file(f)
+    log(f"upgrade: {', '.join(order)}")
+    install_all(order, idx)
+    note(f"done: {len(upd)} updated" + (f", {len(order) - len(upd)} new" if len(order) > len(upd) else ""))
 
 
 def cmd_remove(args):
     need_root()
+    lock()
     have = installed()
     for name in args:
         if name not in have:
@@ -243,22 +541,28 @@ def cmd_remove(args):
         info = have[name]
         if info.get("pre_remove"):
             subprocess.run(["sh", "-c", info["pre_remove"]], cwd=ROOT, check=False)
-        d = os.path.join(DB, "installed", name)
-        for f in sorted(open(os.path.join(d, "files")).read().split("\n"), reverse=True):
-            if f:
-                try:
-                    os.remove(os.path.join(ROOT, f))
-                except (FileNotFoundError, IsADirectoryError):
-                    pass
-        shutil.rmtree(d)
-        print(f"removed {name}")
+        sums = pkg_sums(name)
+        for f in sorted(pkg_files(name), reverse=True):
+            if protected(f):
+                continue
+            if is_config(f) and user_changed(f, sums):
+                note(f"kept your changed /{f}")
+                continue
+            try:
+                os.remove(os.path.join(ROOT, f))
+            except (FileNotFoundError, IsADirectoryError):
+                pass
+        shutil.rmtree(os.path.join(DB, "installed", name))
+        note(f"removed {name}")
+        log(f"removed {name} {info['version']}")
 
 
 def cmd_search(args):
     text = " ".join(args).lower()
+    have = installed()
     for n, p in sorted(index().items()):
         if text in n.lower() or text in p.get("description", "").lower():
-            mark = " [installed]" if n in installed() else ""
+            mark = " [installed]" if n in have else ""
             print(f"{n} {p['version']}{mark}\n    {p.get('description', '')}")
 
 
@@ -291,11 +595,20 @@ def cmd_owns(args):
         print(f"{a}: {owners.get(rel, 'not owned by any package')}")
 
 
-CMDS = {"update": cmd_update, "upgrade": cmd_upgrade, "install": cmd_install, "remove": cmd_remove,
-        "search": cmd_search, "list": cmd_list, "info": cmd_info, "files": cmd_files, "owns": cmd_owns}
+CMDS = {"update": cmd_update, "check": cmd_check, "upgrade": cmd_upgrade, "install": cmd_install,
+        "remove": cmd_remove, "search": cmd_search, "list": cmd_list, "info": cmd_info, "files": cmd_files,
+        "owns": cmd_owns}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in CMDS:
         print(__doc__.split("\n\n")[1] if len(sys.argv) < 2 else f"vpm: unknown command {sys.argv[1]}")
         sys.exit(0 if len(sys.argv) < 2 else 2)
-    CMDS[sys.argv[1]](sys.argv[2:])
+    try:
+        CMDS[sys.argv[1]](sys.argv[2:])
+    except VpmError as e:
+        try:
+            print(f"vpm: {e}", file=sys.stderr)
+        except OSError:
+            pass
+        log(f"error: {e}")
+        sys.exit(1)

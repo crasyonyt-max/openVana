@@ -96,6 +96,17 @@ its own package manager **vpm**, its own kernel
    **Signed updates:** `vpm update` only accepts a package list signed with a trusted key
    (`/etc/vpm/keys`, Ed25519). CI signs with the `VPM_SIGNING_KEY` secret; `vpm-keygen` makes a new key pair.
 
+   **Software Update:** Settings → Software Update works like on a phone: it checks by itself when it
+   opens (no password needed), lists every package that changes (installed version → new version, size),
+   and **Update Now** installs them all after the password, with a progress bar and "Restart now" when
+   needed. Your files are safe: vpm never writes to home folders (`/home`, `/root`, `/mnt`, `/media`,
+   `/srv`), keeps configuration files you changed (the new one is saved as `FILE.vpmnew`), copies a file
+   of yours to `FILE.vpmsave` before a package puts its own there, and only deletes files that a package
+   installed itself. Everything is downloaded and checked before anything changes, and the update
+   installs exactly the list that was shown.
+
+   ![Software Update](docs/software-update.png)
+
 ## How the base is built
 
 The build scripts are **generated from the LFS book's XML source** (`lfs/genscripts.py`): one
@@ -126,6 +137,7 @@ You need a Linux host with the [LFS host requirements](https://www.linuxfromscra
 
 ```sh
 vpm update                 # fetch the package index
+vpm check                  # what an upgrade would change (no root needed; --json / --tsv for programs)
 vpm install NAME           # install (with dependencies)
 vpm upgrade                # install updates
 vpm remove NAME            # remove
@@ -134,7 +146,8 @@ vpm search TEXT / list / info NAME / files NAME / owns PATH
 
 Packages are `.vpm` files: a zstd tar archive plus a `.VPMINFO` description. Every download
 is checked against the SHA-256 checksum in the package index before it is installed.
-`vpm-pack` builds packages, and `vpm-index` writes the index.
+`vpm-pack` builds packages, and `vpm-index` writes the index. Only one vpm runs at a time, and
+everything it installs or removes is written to `/var/log/vpm.log`.
 
 Licensed under the GNU GPL v3; every package keeps its own license.
 

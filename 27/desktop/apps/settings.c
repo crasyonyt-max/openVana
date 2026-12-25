@@ -1,6 +1,6 @@
 #define _GNU_SOURCE
 /* openVana 27 — Settings (vana-settings).
- * Pages: System (about + computer name), Sound, Keyboard, Date & time, Network, Users, Updates.
+ * Pages: System (about + computer name), Sound, Keyboard, Date & time, Network, Users, Software Update.
  * Changes to the system (/etc) need administrator rights: in the live system the desktop runs
  * as root; otherwise "Unlock" asks for the password once and the changes run through sudo
  * (members of the wheel group). Wi-Fi goes through iwd (busctl to list, iwctl to connect). */
@@ -34,7 +34,7 @@
 /* most used first */
 enum page { P_NETWORK, P_BLUETOOTH, P_SOUND, P_APPEARANCE, P_PRINTERS, P_UPDATES, P_KEYBOARD, P_TIME, P_USERS, P_SYSTEM,
            P_COUNT };
-static const char *page_names[P_COUNT] = { "Network", "Bluetooth", "Sound", "Appearance", "Printers", "Updates", "Keyboard",
+static const char *page_names[P_COUNT] = { "Network", "Bluetooth", "Sound", "Appearance", "Printers", "Software Update", "Keyboard",
                                            "Date & time", "Users", "System" };
 
 static const struct { const char *label, *keymap, *xkb; } layouts[] = {
@@ -366,6 +366,25 @@ static void load_printers(void) {
     }
 }
 
+/* Software Update state (the page is further down) */
+enum { UPD_IDLE, UPD_CHECKING, UPD_LIST, UPD_CURRENT, UPD_ERROR, UPD_RUNNING, UPD_DONE, UPD_FAILED };
+#define MAXUPD 256
+static struct {
+    int state;
+    struct { char name[64], from[48], to[48], desc[160]; long size; bool added; } it[MAXUPD];
+    int n;
+    char index[72], err[256], phase[160], kept[4][200];
+    int nkept;
+    long download, need, avail;
+    bool restart, asking, got_ok;
+    time_t checked;
+    double frac, scroll;
+    pid_t pid;
+    int fd;
+    char buf[4096];
+    size_t blen;
+} U = { .fd = -1 };
+
 static void load_page(enum page p) {
     S.msg[0] = 0;
     if (p == P_SYSTEM) load_system();
@@ -375,6 +394,11 @@ static void load_page(enum page p) {
     if (p == P_NETWORK) { S.wsel = -1; load_wifi(); }
     if (p == P_BLUETOOTH) { S.btsel = -1; load_bt(); }
     if (p == P_PRINTERS) { S.prsel = -1; load_printers(); }
+    if (p == P_UPDATES) {
+        load_system();
+        if ((U.state == UPD_CURRENT || U.state == UPD_LIST || U.state == UPD_ERROR || U.state == UPD_FAILED) &&
+            !U.pid && time(NULL) - U.checked > 300) U.state = UPD_IDLE;      /* check again when it was a while ago */
+    }
 }
 
 /* ---------- pages ---------- */
@@ -882,30 +906,335 @@ static void page_appearance(vui *u, cairo_t *cr, double x, double y, double w, d
     }
 }
 
+/* ---------- Software Update ----------
+ * Like on a phone: opening the page checks for updates by itself (no password needed), the list
+ * shows every package that changes (installed version -> new version), and one button installs
+ * them all. The work is done by "vpm check --tsv" and "vpm upgrade"; vpm never touches home
+ * folders, keeps configuration files the user changed (the new one goes next to it as .vpmnew)
+ * and only deletes files that a package itself installed. */
+
+static void fmt_size(long b, char *out, size_t n) {
+    if (b < 1000000) snprintf(out, n, "%ld kB", (b + 999) / 1000);
+    else if (b < 1000000000) snprintf(out, n, "%.1f MB", b / 1e6);
+    else snprintf(out, n, "%.2f GB", b / 1e9);
+}
+static int split_tabs(char *line, char **f, int max) {
+    int n = 0;
+    f[n++] = line;
+    for (char *c = line; *c && n < max; c++)
+        if (*c == '\t') { *c = 0; f[n++] = c + 1; }
+    return n;
+}
+static void upd_line(char *l) {
+    char *f[8];
+    if (U.state == UPD_CHECKING) {
+        int n = split_tabs(l, f, 8);
+        if (!strcmp(f[0], "ok") && n >= 6) {
+            snprintf(U.index, sizeof U.index, "%s", f[1]);
+            U.download = atol(f[2]); U.need = atol(f[3]); U.avail = atol(f[4]); U.restart = f[5][0] == '1';
+            U.got_ok = true;
+        } else if ((!strcmp(f[0], "update") || !strcmp(f[0], "new")) && n >= 6 && U.n < MAXUPD) {
+            typeof(&U.it[0]) k = &U.it[U.n++];
+            snprintf(k->name, sizeof k->name, "%s", f[1]);
+            snprintf(k->from, sizeof k->from, "%s", f[2]);
+            snprintf(k->to, sizeof k->to, "%s", f[3]);
+            k->size = atol(f[4]);
+            snprintf(k->desc, sizeof k->desc, "%s", f[5]);
+            k->added = !strcmp(f[0], "new");
+        } else if (!strcmp(f[0], "error") && n >= 2) snprintf(U.err, sizeof U.err, "%s", f[1]);
+        else if (!strncmp(l, "vpm: ", 5)) snprintf(U.err, sizeof U.err, "%s", l + 5);
+        return;
+    }
+    int i, n;                                              /* the upgrade */
+    char name[64];
+    if (sscanf(l, "@download %d/%d %63s", &i, &n, name) == 3 && n > 0) {
+        U.frac = 0.5 * (i - 1) / n;
+        snprintf(U.phase, sizeof U.phase, "Downloading %s (%d of %d)…", name, i, n);
+    } else if (sscanf(l, "@install %d/%d %63s", &i, &n, name) == 3 && n > 0) {
+        U.frac = 0.5 + 0.5 * (i - 1) / n;
+        snprintf(U.phase, sizeof U.phase, "Installing %s (%d of %d)…", name, i, n);
+    } else if (!strncmp(l, "kept your changed ", 18) || !strncmp(l, "saved your own ", 15)) {
+        if (U.nkept < 4) snprintf(U.kept[U.nkept++], sizeof U.kept[0], "%s", l);
+    } else if (!strncmp(l, "vpm: ", 5)) snprintf(U.err, sizeof U.err, "%s", l + 5);
+    else if (!strncmp(l, "sudo: ", 6)) snprintf(U.err, sizeof U.err, "%s", l + 6);
+}
+static void upd_read(vui *u, int fd, void *data) {
+    size_t used = U.blen < sizeof U.buf - 1 ? U.blen : 0;   /* an endless line: drop it */
+    ssize_t r = read(fd, U.buf + used, sizeof U.buf - 1 - used);
+    if (r > 0) {
+        U.blen = used + (size_t)r;
+        U.buf[U.blen] = 0;
+        char *s = U.buf, *nl;
+        while ((nl = strchr(s, '\n'))) { *nl = 0; upd_line(s); s = nl + 1; }
+        U.blen = strlen(s);
+        memmove(U.buf, s, U.blen + 1);
+        vui_redraw(u);
+        return;
+    }
+    if (r < 0 && errno == EINTR) return;
+    close(fd);
+    U.fd = -1;
+    vui_watch_fd(u, -1, NULL, NULL);
+    vui_every(u, 30000);
+    int st = 0;
+    waitpid(U.pid, &st, 0);
+    U.pid = 0;
+    int code = WIFEXITED(st) ? WEXITSTATUS(st) : 1;
+    if (U.state == UPD_CHECKING) {
+        U.checked = time(NULL);
+        if (code == 0 && U.got_ok) U.state = U.n ? UPD_LIST : UPD_CURRENT;
+        else {
+            if (code == 127) snprintf(U.err, sizeof U.err, "vpm, the package manager, is missing.");
+            else if (!U.err[0]) snprintf(U.err, sizeof U.err, "vpm stopped with an error (%d).", code);
+            U.state = UPD_ERROR;
+        }
+    } else if (code == 0) { U.state = UPD_DONE; U.frac = 1; }
+    else {
+        if (!U.err[0]) snprintf(U.err, sizeof U.err, "vpm stopped with an error (%d).", code);
+        U.state = UPD_FAILED;
+    }
+    vui_redraw(u);
+}
+/* start vpm in the background (through sudo with the Unlock password when not root); it gets its
+   own session, so it finishes its work even when Settings is closed */
+static void upd_spawn(vui *u, const char *const args[], bool privileged) {
+    const char *a[16];
+    int n = 0;
+    bool sudo = privileged && !is_root();
+    if (sudo) { a[n++] = "sudo"; a[n++] = "-S"; a[n++] = "-p"; a[n++] = ""; a[n++] = "--"; }
+    a[n++] = getenv("VANA_VPM") ? getenv("VANA_VPM") : "vpm";
+    for (int i = 0; args[i] && n < 15; i++) a[n++] = args[i];
+    a[n] = NULL;
+    int out[2], in[2];
+    if (pipe(out)) return;
+    if (pipe(in)) { close(out[0]); close(out[1]); return; }
+    U.blen = 0;
+    U.err[0] = 0;
+    pid_t p = fork();
+    if (p == 0) {
+        setsid();
+        dup2(in[0], 0); dup2(out[1], 1); dup2(out[1], 2);
+        close(in[0]); close(in[1]); close(out[0]); close(out[1]);
+        setenv("LANG", "C", 1);
+        execvp(a[0], (char *const *)a);
+        _exit(127);
+    }
+    close(in[0]);
+    close(out[1]);
+    if (sudo && p > 0) dprintf(in[1], "%s\n", S.adminpw);
+    close(in[1]);
+    if (p < 0) { close(out[0]); return; }
+    U.pid = p;
+    U.fd = out[0];
+    vui_watch_fd(u, U.fd, upd_read, NULL);
+    vui_every(u, 60);                                      /* the spinner and the progress bar move */
+}
+static void upd_check(vui *u) {
+    if (U.pid) return;
+    U.state = UPD_CHECKING;
+    U.n = 0; U.nkept = 0; U.got_ok = false; U.scroll = 0; U.asking = false;
+    const char *const a[] = { "check", "--tsv", NULL };
+    upd_spawn(u, a, false);
+}
+static void upd_install(vui *u) {
+    if (U.pid) return;
+    U.state = UPD_RUNNING;
+    U.frac = 0; U.nkept = 0; U.asking = false;
+    snprintf(U.phase, sizeof U.phase, "Getting ready…");
+    /* --expect: install exactly what was shown, or nothing (when the list changed meanwhile) */
+    const char *const a[] = { "upgrade", "--refresh", "--expect", U.index, "--progress", NULL };
+    upd_spawn(u, a, true);
+}
+static bool upd_on_close(vui *u, void *data) {
+    if (U.state != UPD_RUNNING) return true;
+    S.page = P_UPDATES;
+    say(true, "Please wait until the update is finished.");
+    vui_redraw(u);
+    return false;
+}
+
+static void spinner(cairo_t *cr, double cx, double cy, double r) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    double a = fmod(ts.tv_sec + ts.tv_nsec / 1e9, 1.0) * 6.2832;
+    cairo_new_path(cr);
+    cairo_set_line_width(cr, 3);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_source_rgba(cr, CYAN, 0.9);
+    cairo_arc(cr, cx, cy, r, a, a + 4.2);
+    cairo_stroke(cr);
+}
+static void check_badge(cairo_t *cr, double cx, double cy, double r) {
+    cairo_new_path(cr);
+    cairo_arc(cr, cx, cy, r, 0, 6.2832);
+    cairo_set_source_rgba(cr, 0.25, 0.84, 0.55, 0.95);
+    cairo_fill(cr);
+    cairo_set_source_rgb(cr, 1, 1, 1);
+    cairo_set_line_width(cr, r * 0.22);
+    cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+    cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+    cairo_move_to(cr, cx - r * 0.45, cy + r * 0.02);
+    cairo_line_to(cr, cx - r * 0.12, cy + r * 0.35);
+    cairo_line_to(cr, cx + r * 0.48, cy - r * 0.32);
+    cairo_stroke(cr);
+}
+static int upd_keys(void) {
+    int nk = 0;
+    DIR *kd = opendir("/etc/vpm/keys");
+    struct dirent *e;
+    while (kd && (e = readdir(kd)))
+        if (strstr(e->d_name, ".pem")) nk++;
+    if (kd) closedir(kd);
+    return nk;
+}
+
 static void page_updates(vui *u, cairo_t *cr, double x, double y, double w, double h) {
-    vui_panel(cr, x, y, w, 120, 14);
-    text(cr, "Software updates", "DejaVu Sans Bold 16px", x + 24, y + 32, 0, 1, 1, 1, 1, 0);
-    vui_wrap(cr, "openVana 27 gets updates through vpm, its package manager. Updates are signed: vpm only "
-             "accepts a package list signed with a trusted openVana key, and every package must match its "
-             "checksum in that list.", x + 24, y + 52, w - 48, 3, 0.8);
-    {
-        int nk = 0;
-        DIR *kd = opendir("/etc/vpm/keys");
-        struct dirent *e;
-        while (kd && (e = readdir(kd)))
-            if (strstr(e->d_name, ".pem")) nk++;
-        if (kd) closedir(kd);
-        char kb[96];
-        snprintf(kb, sizeof kb, nk ? "\xe2\x9c\x93  %d trusted signing key%s" : "No trusted signing keys: updates are refused",
-                 nk, nk == 1 ? "" : "s");
-        text(cr, kb, "DejaVu Sans 13px", x + 24, y + 104, 0, nk ? 0.25 : 1, nk ? 0.84 : 0.4, nk ? 1 : 0.5, 1, 0);
+    if (U.state == UPD_IDLE) upd_check(u);                 /* check as soon as the page opens */
+    char s1[200], s2[64];
+
+    /* the system and its state */
+    vui_panel(cr, x, y, w, 96, 14);
+    draw_27(cr, x + 50, y + 48, 46);
+    text(cr, S.os, "DejaVu Sans Bold 16px", x + 96, y + 30, w - 260, 1, 1, 1, 1, 0);
+    text(cr, S.kernel, "DejaVu Sans 12px", x + 96, y + 52, w - 260, 1, 1, 1, 0.65, 0);
+    struct tm tm;
+    localtime_r(&U.checked, &tm);
+    strftime(s2, sizeof s2, "%H:%M", &tm);
+    switch (U.state) {
+    case UPD_CHECKING: snprintf(s1, sizeof s1, "Checking for updates…"); break;
+    case UPD_LIST: snprintf(s1, sizeof s1, "%d update%s available", U.n, U.n == 1 ? "" : "s"); break;
+    case UPD_CURRENT: snprintf(s1, sizeof s1, "Up to date · checked at %s", s2); break;
+    case UPD_RUNNING: snprintf(s1, sizeof s1, "Updating…"); break;
+    case UPD_DONE: snprintf(s1, sizeof s1, "Updated"); break;
+    case UPD_ERROR: snprintf(s1, sizeof s1, "Could not check for updates"); break;
+    case UPD_FAILED: snprintf(s1, sizeof s1, "The update did not finish"); break;
+    default: s1[0] = 0;
     }
-    if (vui_button(u, cr, x, y + 140, 220, 42, "Update now", VUI_PRIMARY)) {
-        const char *const a[] = { "foot", "-T", "Updates", "sh", "-c",
-                                  "sudo vpm update && sudo vpm upgrade; echo; echo 'Done. Press Enter to close.'; read x", NULL };
-        run_bg(a);
+    bool bad = U.state == UPD_ERROR || U.state == UPD_FAILED;
+    text(cr, s1, "DejaVu Sans Bold 12px", x + 96, y + 74, w - 260, bad ? 1 : 0.3, bad ? 0.45 : 0.85, bad ? 0.6 : 1, 1, 0);
+    if (U.state == UPD_CHECKING || U.state == UPD_RUNNING) spinner(cr, x + w - 40, y + 48, 12);
+    else if (vui_button(u, cr, x + w - 160, y + 31, 140, 34, "Check again", VUI_NORMAL)) upd_check(u);
+
+    double ly = y + 112, bottom = y + h - 44;
+    if (U.state == UPD_LIST || U.state == UPD_RUNNING) {
+        long total = 0;
+        for (int i = 0; i < U.n; i++) total += U.it[i].size;
+        if (U.state == UPD_LIST) {
+            fmt_size(U.download ? U.download : total, s2, sizeof s2);
+            snprintf(s1, sizeof s1, "%d update%s · %s to download", U.n, U.n == 1 ? "" : "s", s2);
+            text(cr, s1, "DejaVu Sans Bold 14px", x + 4, ly + 12, w - (U.asking ? 345 : 230), 1, 1, 1, 1, 0);
+            bool full = U.avail > 0 && U.need > U.avail;
+            if (full) {
+                char a[32], b[32];
+                fmt_size(U.need, a, sizeof a);
+                fmt_size(U.avail, b, sizeof b);
+                snprintf(s1, sizeof s1, "Not enough free space: the update needs about %s, %s is free.", a, b);
+                text(cr, s1, "DejaVu Sans 12px", x + 4, ly + 36, w - 230, 1, 0.45, 0.6, 1, 0);
+            } else
+                text(cr, U.restart && !U.asking ? "Your files and changed settings are kept. Restart afterwards."
+                                                : "Your files and changed settings are kept.",
+                     "DejaVu Sans 12px", x + 4, ly + 36, w - (U.asking ? 345 : 230), 0.3, 1, 0.65, 0.95, 0);
+            if (!U.asking) {
+                if (vui_button(u, cr, x + w - 200, ly, 200, 44, "Update Now", full ? VUI_NORMAL : VUI_PRIMARY) && !full) {
+                    if (admin()) upd_install(u);
+                    else { U.asking = true; vui_focus(u, 81); }
+                }
+            } else {                                       /* the password, right where the button was */
+                bool go = vui_entry(u, cr, 81, x + w - 330, ly + 4, 210, 36, S.adminpw, sizeof S.adminpw, "Your password", true);
+                go |= vui_button(u, cr, x + w - 110, ly + 4, 110, 36, "Update", VUI_PRIMARY);
+                if (vui_key(u, XKB_KEY_Escape)) { U.asking = false; explicit_bzero(S.adminpw, sizeof S.adminpw); }
+                else if (go && S.adminpw[0]) {
+                    char in[140];
+                    snprintf(in, sizeof in, "%s\n", S.adminpw);
+                    const char *const v[] = { "sudo", "-S", "-k", "-p", "", "-v", NULL };
+                    int r = run(v, in);
+                    explicit_bzero(in, sizeof in);
+                    if (r == 0) { S.unlocked = true; S.msg[0] = 0; upd_install(u); }
+                    else { explicit_bzero(S.adminpw, sizeof S.adminpw); say(true, "Wrong password, or your account is not an administrator."); }
+                }
+                text(cr, "To install updates, type your password.", "DejaVu Sans 11px", x + w - 330, ly + 52, 330, 1, 1, 1, 0.6, 0);
+            }
+        } else {
+            text(cr, U.phase, "DejaVu Sans Bold 14px", x + 4, ly + 12, w - 8, 1, 1, 1, 1, 0);
+            vui_progress(cr, x + 4, ly + 28, w - 8, 10, U.frac);
+            text(cr, "Your files are not touched. Please keep the computer on until it is done.", "DejaVu Sans 12px",
+                 x + 4, ly + 54, w - 8, 1, 1, 1, 0.65, 0);
+        }
+
+        /* what changes */
+        double ry0 = ly + 72, rh = 52, lh = bottom - ry0;
+        int rows = (int)(lh / rh);
+        U.scroll -= vui_wheel(u, x, ry0, w, lh) / rh;
+        if (U.scroll > U.n - rows) U.scroll = U.n - rows;
+        if (U.scroll < 0) U.scroll = 0;
+        double dim = U.state == UPD_RUNNING ? 0.6 : 1;
+        for (int r = 0; r < rows && (int)U.scroll + r < U.n; r++) {
+            typeof(&U.it[0]) k = &U.it[(int)U.scroll + r];
+            double ry = ry0 + r * rh, cy = ry + (rh - 6) / 2;
+            vui_panel(cr, x, ry, w, rh - 6, 8);
+            unsigned hsh = 0;
+            for (const char *c = k->name; *c; c++) hsh = hsh * 31 + (unsigned char)*c;
+            cairo_new_path(cr);
+            cairo_arc(cr, x + 30, cy, 15, 0, 6.2832);
+            switch (hsh % 3) { case 0: cairo_set_source_rgba(cr, PINK, 0.85 * dim); break;
+                               case 1: cairo_set_source_rgba(cr, CYAN, 0.85 * dim); break;
+                               default: cairo_set_source_rgba(cr, VIOLET, 0.95 * dim); }
+            cairo_fill(cr);
+            char L[2] = { (char)toupper((unsigned char)k->name[0]), 0 };
+            text(cr, L, "DejaVu Sans Bold 14px", x + 15, cy, 30, 1, 1, 1, dim, 1);
+            text(cr, k->name, "DejaVu Sans Bold 13px", x + 58, cy - 9, w - 290, 1, 1, 1, dim, 0);
+            text(cr, k->desc[0] ? k->desc : "-", "DejaVu Sans 12px", x + 58, cy + 10, w - 290, 1, 1, 1, 0.6 * dim, 0);
+            if (k->added) snprintf(s1, sizeof s1, "new: %s", k->to);
+            else snprintf(s1, sizeof s1, "%s → %s", k->from, k->to);
+            text(cr, s1, "DejaVu Sans 12px", x + w - 236, cy - 8, 220, CYAN, 0.95 * dim, 2);
+            fmt_size(k->size, s2, sizeof s2);
+            text(cr, s2, "DejaVu Sans 11px", x + w - 236, cy + 10, 220, 1, 1, 1, 0.5 * dim, 2);
+        }
+        if (U.n > rows) {
+            snprintf(s1, sizeof s1, "%d–%d of %d (scroll for more)", (int)U.scroll + 1, (int)U.scroll + rows, U.n);
+            text(cr, s1, "DejaVu Sans 11px", x, bottom + 4, w, 1, 1, 1, 0.5, 2);
+        }
+    } else if (U.state == UPD_CURRENT || U.state == UPD_DONE) {
+        double cx = x + w / 2, cy = ly + 64;
+        check_badge(cr, cx, cy, 30);
+        text(cr, U.state == UPD_DONE ? "Update complete" : "openVana is up to date", "DejaVu Sans Bold 17px",
+             x, cy + 54, w, 1, 1, 1, 1, 1);
+        if (U.state == UPD_DONE) {
+            snprintf(s1, sizeof s1, "%d package%s updated. Your files were not changed.", U.n, U.n == 1 ? "" : "s");
+            text(cr, s1, "DejaVu Sans 13px", x, cy + 80, w, 1, 1, 1, 0.75, 1);
+            for (int i = 0; i < U.nkept; i++) {
+                U.kept[i][0] = (char)toupper((unsigned char)U.kept[i][0]);
+                text(cr, U.kept[i], "DejaVu Sans 11px", x, cy + 104 + i * 18, w, 0.3, 1, 0.65, 0.9, 1);
+            }
+            if (U.restart) {
+                double by = cy + 112 + U.nkept * 18;
+                text(cr, "Restart the computer to finish the update.", "DejaVu Sans 12px", x, by, w, 1, 1, 1, 0.75, 1);
+                if (vui_button(u, cr, cx - 170, by + 18, 160, 38, "Restart now", VUI_PRIMARY)) {
+                    const char *const a[] = { "systemctl", "reboot", NULL };
+                    run_bg(a);
+                }
+                if (vui_button(u, cr, cx + 10, by + 18, 160, 38, "Later", VUI_NORMAL)) U.restart = false;
+            }
+        } else
+            text(cr, "Updates are checked every time you open this page.", "DejaVu Sans 12px", x, cy + 80, w, 1, 1, 1, 0.6, 1);
+    } else if (bad) {
+        vui_panel(cr, x, ly, w, 150, 12);
+        text(cr, U.state == UPD_ERROR ? "Unable to check for updates" : "The update did not finish", "DejaVu Sans Bold 14px",
+             x + 20, ly + 26, w - 40, 1, 0.45, 0.6, 1, 0);
+        vui_wrap(cr, U.err[0] ? U.err : "Unknown error.", x + 20, ly + 44, w - 40, 2, 0.85);
+        if (U.state == UPD_FAILED)
+            vui_wrap(cr, U.frac < 0.5 ? "Nothing was changed. Your files are safe."
+                                      : "Your files are safe. The packages updated so far work; try again to finish.",
+                     x + 20, ly + 84, w - 40, 2, 0.7);
+        if (vui_button(u, cr, x + 20, ly + 104, 140, 34, "Try again", VUI_PRIMARY)) upd_check(u);
     }
-    if (vui_button(u, cr, x + 232, y + 140, 220, 42, "Installed packages", VUI_NORMAL)) {
+
+    /* signing keys + the package list */
+    int nk = upd_keys();
+    snprintf(s1, sizeof s1, nk ? "\xe2\x9c\x93  Updates are signed (%d trusted key%s)" : "No trusted signing keys: updates are refused",
+             nk, nk == 1 ? "" : "s");
+    text(cr, s1, "DejaVu Sans 12px", x, y + h - 14, w - 200, nk ? 0.25 : 1, nk ? 0.84 : 0.4, nk ? 1 : 0.5, 0.9, 0);
+    if (vui_button(u, cr, x + w - 180, y + h - 32, 180, 34, "Installed packages", VUI_NORMAL)) {
         const char *const a[] = { "foot", "-T", "Packages", "sh", "-c", "vpm list | less", NULL };
         run_bg(a);
     }
@@ -1160,9 +1489,11 @@ int main(int argc, char **argv) {
         for (int i = 0; i < P_COUNT; i++)
             if (!strcasecmp(argv[1], page_names[i]) || (argv[1][0] && !strncasecmp(argv[1], page_names[i], strlen(argv[1]))))
                 S.page = i;
+    if (argc > 1 && !strncasecmp(argv[1], "update", 6)) S.page = P_UPDATES;
     load_page(S.page);
     vui *u = vui_create("vana-settings", "Settings", 960, 640);
     vui_every(u, 30000);                                   /* keep the clock on the time page fresh */
+    vui_on_close(u, upd_on_close);                         /* not in the middle of an update */
     vui_run(u, draw, NULL);
     explicit_bzero(S.adminpw, sizeof S.adminpw);
     return 0;
