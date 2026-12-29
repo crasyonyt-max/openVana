@@ -133,6 +133,12 @@ sudo ./build.sh all      # LFS base -> openVana setup -> VanaKernel 2.2 -> out/o
 You need a Linux host with the [LFS host requirements](https://www.linuxfromscratch.org/lfs/view/stable-systemd/chapter02/hostreqs.html),
 `/bin/sh` pointing to bash, about 30 GB of disk space, and a few hours.
 
+**Emulators (e.g. Limbo PC Emulator on Android):** the ISO is built for any 64-bit x86 CPU, so it also runs
+on emulated ones without 3D graphics; the desktop then draws with the CPU. Choose x86_64, machine `pc`,
+CPU `qemu64`, at least 2 GB of memory, VGA `std` (Cirrus works, but only at 800×600), network e1000,
+rtl8139, ne2k_pci or pcnet, and sound AC97, ES1370 or Intel HDA (not SB16). Without hardware
+acceleration everything is slow.
+
 ## vpm
 
 ```sh

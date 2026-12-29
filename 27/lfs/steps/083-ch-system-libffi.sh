@@ -8,7 +8,7 @@ rm -rf "$dir"; tar -xf "$pkg"; cd "$dir"
 
 ./configure --prefix=/usr    \
             --disable-static \
-            --with-gcc-arch=native
+            --with-gcc-arch=x86-64
 
 make
 

@@ -30,6 +30,12 @@ DROP_COMMANDS = {                         # interactive / session commands insid
 SKIP_REMAP = {"test", "locale-full"}
 NO_ERREXIT = {"ch-system-stripping"}   # the book: strip errors on non-ELF files "can be safely ignored"
 REPLACE = {"<xxx>": "UTC", "<paper_size>": "A4"}   # the book's <replaceable> choices for openVana 27
+# The ISO runs on other computers than the one that built it (older PCs, emulators such as Limbo with
+# a plain "qemu64" CPU), so nothing may be tuned to the build machine's CPU. The book notes both cases.
+PORTABLE = {
+    "ch-system-libffi": [(r"--with-gcc-arch=native", "--with-gcc-arch=x86-64")],
+    "ch-system-gmp": [(r"(\./configure --prefix=/usr\s*\\\n)", r"\1            --enable-fat     \\\n")],
+}
 
 def walk(e, excluded=False):
     """yield elements in document order, skipping SysV-only parts"""
@@ -73,6 +79,8 @@ for sect in sections:
             if el.get("role") == "nodump" and ui.get("remap") != "locale-test":
                 continue
             cmd = text(ui).strip()
+            for pat, rep in PORTABLE.get(sid, []):
+                cmd = re.sub(pat, rep, cmd)
             if any(re.search(p, cmd, re.M) for p in DROP_COMMANDS.get(sid, [])):
                 continue
             if cmd:

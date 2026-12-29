@@ -9,6 +9,7 @@ rm -rf "$dir"; tar -xf "$pkg"; cd "$dir"
 sed -i '/long long t1;/,+1s/()/(...)/' configure
 
 ./configure --prefix=/usr    \
+            --enable-fat     \
             --enable-cxx     \
             --disable-static \
             --docdir=/usr/share/doc/gmp-6.3.0
