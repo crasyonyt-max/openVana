@@ -1,7 +1,5 @@
 # openVana
 
-The Open Source Version of soon releasing VanaOS.
-
 | Edition | Folder | Download |
 |---|---|---|
 | **Base 1** | [`base-1/`](base-1/) — desktop: Chromium, VanaKernel 2.1, Android apps (APK, tablet mode), Windows programs (EXE), start menu | [ISO](https://github.com/crasyonyt-max/openVana/releases/tag/base-1) |
